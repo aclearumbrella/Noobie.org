@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noobie.org — a free, open-source app for electric unicycle riders</title>
+<meta name="description" content="Noobie.org is a free, open-source Android companion app for electric unicycle (EUC) riders: live dashboard, power alarm, safe speed, voice alerts and GPS trips. In development.">
+<meta name="theme-color" content="#0B0E13">
+<!-- FEEDBACK PHASE: asks search engines not to list this page. Delete this line when you're ready to go public. -->
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root{
+    --ground:#0B0E13; --card:#141922; --raised:#1B2230; --border:#1F2733; --track:#222B39;
+    --text:#E8EDF5; --muted:#9AA6B8; --accent:#3FD0C0; --on-accent:#06231F; --warn:#F5A524;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--ground);color:var(--text);font:17px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--accent)} a:hover{color:#7FE3D8}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+  .num{font-variant-numeric:tabular-nums;letter-spacing:-0.02em}
+
+  /* header */
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0;flex-wrap:wrap}
+  .logo{font-weight:800;font-size:22px;color:var(--text);text-decoration:none;letter-spacing:-0.01em}
+  .logo span{color:var(--accent)}
+  nav{display:flex;gap:20px;flex-wrap:wrap}
+  nav a{color:var(--muted);text-decoration:none;font-size:15px;padding:10px 2px}
+  nav a:hover{color:var(--text)}
+
+  /* hero */
+  .hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:48px;align-items:center;padding:40px 0 72px}
+  .badge{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--card);border-radius:999px;padding:6px 14px;font-size:14px;color:var(--muted)}
+  .dot{width:8px;height:8px;border-radius:4px;background:var(--warn)}
+  h1{font-size:clamp(36px,5.2vw,58px);line-height:1.05;margin:18px 0 18px;letter-spacing:-0.025em}
+  h1 em{font-style:normal;color:var(--accent)}
+  .lead{font-size:20px;color:#C3CCDA;max-width:34em;margin:0 0 28px}
+  .ctas{display:flex;gap:12px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:14px;font-weight:650;text-decoration:none;font-size:16px}
+  .btn.primary{background:var(--accent);color:var(--on-accent)}
+  .btn.primary:hover{background:#5ADBCD;color:var(--on-accent)}
+  .btn.ghost{border:1px solid var(--border);color:var(--text);background:var(--card)}
+  .btn.ghost:hover{border-color:var(--accent);color:var(--text)}
+  .facts{display:flex;gap:22px;flex-wrap:wrap;margin-top:26px;color:var(--muted);font-size:15px;padding:0;list-style:none}
+  .facts li::before{content:"✓ ";color:var(--accent);font-weight:700}
+
+  /* phone mockup */
+  .phone{width:300px;max-width:100%;margin:0 auto;background:var(--ground);border:10px solid #1A1F29;border-radius:42px;padding:18px 14px 14px;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .p-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .p-logo{font-weight:800;font-size:15px}.p-logo span{color:var(--accent)}
+  .p-pill{font-size:11px;border:1px solid var(--border);background:var(--card);border-radius:99px;padding:5px 10px;display:flex;gap:6px;align-items:center}
+  .p-pill i{width:6px;height:6px;border-radius:3px;background:var(--accent);display:block}
+  .p-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:12px 14px;margin-bottom:9px}
+  .p-label{font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--muted);display:flex;justify-content:space-between}
+  .p-speed{font-size:78px;font-weight:650;line-height:1;text-align:center;margin:6px 0 10px}
+  .p-bar{height:8px;border-radius:4px;background:var(--track)}
+  .p-bar b{display:block;height:8px;border-radius:4px;background:var(--accent)}
+  .p-row{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:7px}
+  .p-row strong{color:var(--warn)}
+  .p-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .p-val{font-size:24px;font-weight:650}
+  .p-val small{font-size:12px;color:var(--muted);font-weight:500}
+  .p-btn{background:var(--accent);color:var(--on-accent);text-align:center;font-weight:700;border-radius:12px;padding:11px;font-size:13px;margin-top:4px}
+
+  /* sections */
+  section{padding:72px 0;border-top:1px solid var(--border)}
+  h2{font-size:clamp(28px,3.6vw,40px);letter-spacing:-0.02em;margin:0 0 12px;line-height:1.15}
+  .sub{color:var(--muted);max-width:40em;margin:0 0 36px;font-size:18px}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:24px}
+  .card h3{margin:12px 0 6px;font-size:19px}
+  .card p{margin:0;color:#C3CCDA;font-size:16px}
+  .icon{width:40px;height:40px;border-radius:12px;background:rgba(63,208,192,.12);display:flex;align-items:center;justify-content:center}
+  .card.key{border-color:rgba(245,165,36,.45)}
+  .card.key .icon{background:rgba(245,165,36,.14)}
+
+  /* video */
+  .video{aspect-ratio:16/9;width:100%;border-radius:20px;border:1px dashed #3A4659;background:var(--card);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:24px}
+  .video video{width:100%;height:100%;border-radius:20px;display:block}
+
+  /* split blocks */
+  .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .list{margin:0;padding-left:20px;color:#C3CCDA}
+  .list li{margin:6px 0}
+  .safety{background:linear-gradient(0deg,rgba(245,165,36,.06),rgba(245,165,36,.06)),var(--card);border:1px solid rgba(245,165,36,.4);border-radius:20px;padding:28px}
+  .safety h3{margin:0 0 10px;color:var(--warn);font-size:20px}
+  .wheel-table{width:100%;border-collapse:collapse;font-size:16px}
+  .wheel-table th,.wheel-table td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--border)}
+  .wheel-table th{color:var(--muted);font-weight:600;font-size:14px}
+  .tag{font-size:13px;border-radius:99px;padding:3px 10px;white-space:nowrap}
+  .tag.ok{background:rgba(63,208,192,.14);color:var(--accent)}
+  .tag.soon{background:rgba(245,165,36,.14);color:var(--warn)}
+  .tag.later{background:var(--raised);color:var(--muted)}
+
+  /* feedback form */
+  form{display:grid;gap:20px}
+  fieldset{border:0;margin:0;padding:0;display:grid;gap:10px}
+  legend,label.q{font-weight:650;font-size:17px;margin-bottom:4px;padding:0}
+  .hint{color:var(--muted);font-weight:400;font-size:14px}
+  input[type=text],input[type=email],select,textarea{width:100%;background:var(--ground);color:var(--text);border:1px solid #2C3647;border-radius:12px;padding:12px 14px;font:inherit;font-size:16px}
+  textarea{min-height:130px;resize:vertical}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+  .checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
+  .checks label{display:flex;gap:10px;align-items:flex-start;color:#C3CCDA;font-size:16px;min-height:28px}
+  .checks input{width:20px;height:20px;margin-top:3px;accent-color:var(--accent);flex:none}
+  .hp{position:absolute;left:-9999px}
+  .form-note{color:var(--muted);font-size:14px;margin:0}
+  .form-msg{margin:0;font-size:15px}
+  .form-msg.err{color:var(--warn)}
+  button.btn{border:0;cursor:pointer;font:inherit;font-weight:650;justify-self:start}
+  @media (max-width:560px){.checks{grid-template-columns:1fr}}
+
+  footer{border-top:1px solid var(--border);padding:36px 0 48px;color:var(--muted);font-size:14px}
+  footer p{margin:6px 0}
+
+  @media (max-width:860px){
+    .hero{grid-template-columns:1fr;gap:40px;padding-top:16px}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .split{grid-template-columns:1fr}
+  }
+  @media (max-width:560px){
+    body{font-size:16px}
+    .grid{grid-template-columns:1fr}
+    nav{gap:14px}
+    section{padding:56px 0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <a class="logo" href="#top" aria-label="Noobie.org home">noobie<span>.org</span></a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#safety">Safety</a>
+    <a href="#wheels">Wheels</a>
+    <a href="#open-source">Open source</a>
+    <a href="#feedback">Feedback</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<!-- HERO -->
+<div class="hero">
+  <div>
+    <span class="badge"><span class="dot" aria-hidden="true"></span>In development · not on Google Play yet</span>
+    <h1>The free app for <em>electric unicycle</em> riders.</h1>
+    <p class="lead">Big, easy-to-read numbers, voice alerts you can hear with the phone in your pocket, and a power alarm built to help you avoid cutouts. No subscription, no ads, no account.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#feedback">Tell us what riders need</a>
+      <a class="btn ghost" href="https://github.com/aclearumbrella/Noobie.org">See the code on GitHub</a>
+    </div>
+    <ul class="facts">
+      <li>Free forever</li>
+      <li>Open source</li>
+      <li>Works offline</li>
+      <li>Your data stays on your phone</li>
+    </ul>
+  </div>
+
+  <!-- Phone mockup of the Ride screen (example numbers) -->
+  <div class="phone" role="img" aria-label="Noobie ride screen: speed 18.4 mph, limit 24, battery 59 percent">
+    <div class="p-top">
+      <div class="p-logo">noobie<span>.org</span></div>
+      <div class="p-pill"><i></i>KS-S18</div>
+    </div>
+    <div class="p-card">
+      <div class="p-label"><span>SPEED</span><span>MPH</span></div>
+      <div class="p-speed num">18.4</div>
+      <div class="p-bar"><b style="width:76%"></b></div>
+      <div class="p-row"><span>Top 23.6 · Avg 14.2</span><span>Limit <strong>24</strong></span></div>
+    </div>
+    <div class="p-card">
+      <div class="p-label"><span>BATTERY</span><span>VOLTAGE</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <div class="p-val num" style="font-size:38px">59<small> %</small></div>
+        <div class="p-val num">74.3<small> V</small></div>
+      </div>
+      <div class="p-bar" style="margin-top:6px"><b style="width:59%"></b></div>
+    </div>
+    <div class="p-grid">
+      <div class="p-card"><div class="p-label"><span>LOAD</span></div><div class="p-val num">57<small> %</small></div></div>
+      <div class="p-card"><div class="p-label"><span>TRIP</span></div><div class="p-val num">1.50<small> mi</small></div></div>
+    </div>
+    <div class="p-btn">Stop trip · 9:12 · 1.50 mi</div>
+  </div>
+</div>
+
+<!-- VIDEO -->
+<section id="video" aria-labelledby="video-title">
+  <h2 id="video-title">See it in action</h2>
+  <p class="sub">A short look at Noobie.org.</p>
+  <!--
+    VIDEO: put your video file next to this page (for example noobie-promo.mp4),
+    then replace the <div class="video">…</div> below with:
+
+    <video class="video" controls preload="metadata" poster="noobie-poster.jpg">
+      <source src="noobie-promo.mp4" type="video/mp4">
+    </video>
+  -->
+  <div class="video">Promo video coming soon</div>
+</section>
+
+<!-- FEATURES -->
+<section id="features" aria-labelledby="features-title">
+  <h2 id="features-title">Everything a rider needs, nothing to pay for</h2>
+  <p class="sub">Built by a new rider, for riders, and tested on a real wheel.</p>
+  <div class="grid">
+    <div class="card key">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div>
+      <h3>Power alarm</h3>
+      <p>Warns you when the motor is running out of headroom (low safety margin), the main cause of cutouts. On by default.</p>
+    </div>
+    <div class="card key">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2" stroke-linecap="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/></svg></div>
+      <h3>Safe speed &amp; preflight limit</h3>
+      <p>Learns how hard your wheel works and suggests a careful speed limit for each ride, based on your battery level. It refreshes when you stop.</p>
+    </div>
+    <div class="card">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3FD0C0" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></div>
+      <h3>Voice alerts</h3>
+      <p>Speed, battery, phone battery, temperature and "connection lost", spoken while the phone stays in your pocket. Music turns down while it talks.</p>
+    </div>
+    <div class="card">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3FD0C0" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+      <h3>Big, glanceable numbers</h3>
+      <p>Speed, battery, voltage, load, temperature and trip distance in large type on a dark screen that's easy on the eyes.</p>
+    </div>
+    <div class="card">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3FD0C0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></div>
+      <h3>Trips &amp; maps</h3>
+      <p>Record rides with your GPS route, see them on a street map, and export to GPX (Strava, OsmAnd) or CSV.</p>
+    </div>
+    <div class="card">
+      <div class="icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3FD0C0" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+      <h3>Private by design</h3>
+      <p>No account, no cloud, no ads, no tracking. Trips stay on your phone unless you share them.</p>
+    </div>
+  </div>
+</section>
+
+<!-- SAFETY -->
+<section id="safety" aria-labelledby="safety-title">
+  <h2 id="safety-title">Safety first</h2>
+  <div class="split">
+    <div class="safety">
+      <h3>Noobie never changes your wheel's settings</h3>
+      <p style="margin:0;color:#C3CCDA">It listens to your wheel and only sends simple information requests. Tiltback, alarms, lights and calibration stay exactly as you set them in the manufacturer's app.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Please read</h3>
+      <ul class="list">
+        <li>Safe speed and the preflight limit are <strong>estimates</strong>, not guarantees. Hills, cold, headwind and low tire pressure all make cutouts more likely.</li>
+        <li>Your wheel's own beeps and tiltback come first.</li>
+        <li>Wear your gear. Ride within your skill.</li>
+        <li>Noobie.org is in development and provided without warranty.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- WHEELS -->
+<section id="wheels" aria-labelledby="wheels-title">
+  <h2 id="wheels-title">Wheels</h2>
+  <p class="sub">Each brand is added only after it's been tested on a real wheel.</p>
+  <div class="card" style="padding:8px 18px">
+    <table class="wheel-table">
+      <thead><tr><th scope="col">Brand</th><th scope="col">Status</th><th scope="col">Tested on</th></tr></thead>
+      <tbody>
+        <tr><td>KingSong</td><td><span class="tag ok">Working</span></td><td>S18 Pro+</td></tr>
+        <tr><td>Inmotion</td><td><span class="tag soon">Next</span></td><td>V9 (in progress)</td></tr>
+        <tr><td>Begode, Veteran, others</td><td><span class="tag later">Later</span></td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- OPEN SOURCE -->
+<section id="open-source" aria-labelledby="os-title">
+  <h2 id="os-title">Free and open source</h2>
+  <div class="split">
+    <div class="card">
+      <h3 style="margin-top:0">Built in the open</h3>
+      <p>The full source code is on GitHub under an open-source licence, so anyone can check how it works, suggest fixes or carry it on.</p>
+      <p style="margin-top:16px"><a class="btn ghost" href="https://github.com/aclearumbrella/Noobie.org">github.com/aclearumbrella/Noobie.org</a></p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Thanks to the EUC community</h3>
+      <p>Noobie.org learned how wheels talk from <a href="https://github.com/Wheellog/Wheellog.Android">WheelLog</a>, the open-source EUC app. Maps use <a href="https://maplibre.org">MapLibre</a> and <a href="https://openfreemap.org">OpenFreeMap</a> with <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> data. The power-alarm idea came from an experienced rider in Croatia.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEEDBACK -->
+<section id="feedback" aria-labelledby="feedback-title">
+  <h2 id="feedback-title">Help shape Noobie.org</h2>
+  <p class="sub">Noobie.org is still being built, and riders decide what comes next. Tell us what you ride, what you use now, and what you'd want from a free app. It takes about two minutes.</p>
+  <div class="card" style="padding:28px">
+    <form id="feedback-form" action="https://formspree.io/f/mzdlpngn" method="POST">
+      <input type="hidden" name="_subject" value="Noobie.org feedback">
+      <!-- spam trap: real people leave this empty -->
+      <label class="hp" aria-hidden="true">Leave this empty <input type="text" name="_gotcha" tabindex="-1" autocomplete="off"></label>
+
+      <div>
+        <label class="q" for="wheel">Which wheel(s) do you ride? <span class="hint">e.g. KingSong S18, Inmotion V11</span></label>
+        <input id="wheel" name="wheel" type="text" autocomplete="off">
+      </div>
+
+      <div>
+        <label class="q" for="experience">How long have you been riding?</label>
+        <select id="experience" name="experience">
+          <option value="">Choose one</option>
+          <option>Not riding yet</option>
+          <option>Still learning</option>
+          <option>Under 6 months</option>
+          <option>6 months to 2 years</option>
+          <option>More than 2 years</option>
+        </select>
+      </div>
+
+      <fieldset>
+        <legend>Which app do you use now? <span class="hint">Pick any</span></legend>
+        <div class="checks">
+          <label><input type="checkbox" name="current_app" value="EUC World"> EUC World</label>
+          <label><input type="checkbox" name="current_app" value="WheelLog"> WheelLog</label>
+          <label><input type="checkbox" name="current_app" value="Manufacturer app"> The wheel maker's app</label>
+          <label><input type="checkbox" name="current_app" value="DarknessBot"> DarknessBot</label>
+          <label><input type="checkbox" name="current_app" value="None"> None</label>
+          <label><input type="checkbox" name="current_app" value="Other"> Something else</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>What matters most to you? <span class="hint">Pick any</span></legend>
+        <div class="checks">
+          <label><input type="checkbox" name="wants" value="Power alarm"> Power alarm (cutout warning)</label>
+          <label><input type="checkbox" name="wants" value="Safe speed / preflight limit"> Safe speed and preflight limit</label>
+          <label><input type="checkbox" name="wants" value="Voice alerts"> Voice alerts</label>
+          <label><input type="checkbox" name="wants" value="Trips and maps"> Trips and GPS maps</label>
+          <label><input type="checkbox" name="wants" value="Battery health"> Battery health</label>
+          <label><input type="checkbox" name="wants" value="Charts and statistics"> Charts and statistics</label>
+          <label><input type="checkbox" name="wants" value="Smartwatch"> Smartwatch</label>
+          <label><input type="checkbox" name="wants" value="My wheel brand"> Support for my wheel brand</label>
+        </div>
+      </fieldset>
+
+      <div>
+        <label class="q" for="message">What's missing from the apps you use, or what would you change?</label>
+        <textarea id="message" name="message" required></textarea>
+      </div>
+
+      <div>
+        <label class="q" for="email">Email <span class="hint">Optional, only if you'd like a reply</span></label>
+        <input id="email" name="email" type="email" autocomplete="email">
+      </div>
+
+      <p class="form-note">Your answers go to the Noobie.org project through Formspree and are only used to decide what to build. No mailing list, nothing shared.</p>
+      <button class="btn primary" type="submit">Send feedback</button>
+      <p class="form-msg" id="form-msg" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p><strong style="color:var(--text)">noobie<span style="color:var(--accent)">.org</span></strong> · a hobby project, in development, not for sale.</p>
+  <p>Not affiliated with KingSong, Inmotion, EUC World or any wheel maker. Brand names are used only to say which wheels work.</p>
+</footer>
+
+</div>
+<script>
+  // Send the form in the background, then go to the thanks page.
+  // (Without JavaScript the form still works and Formspree shows its own thank-you page.)
+  (function () {
+    var form = document.getElementById('feedback-form');
+    var msg = document.getElementById('form-msg');
+    if (!form || !window.fetch) return;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var button = form.querySelector('button[type=submit]');
+      button.disabled = true;
+      msg.className = 'form-msg';
+      msg.textContent = 'Sending…';
+      fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'Accept': 'application/json' } })
+        .then(function (r) {
+          if (r.ok) { window.location.href = 'thanks.html'; return; }
+          throw new Error('send failed');
+        })
+        .catch(function () {
+          button.disabled = false;
+          msg.className = 'form-msg err';
+          msg.textContent = 'That didn\'t send. Please check your connection and try again.';
+        });
+    });
+  })();
+</script>
+</body>
+</html>
