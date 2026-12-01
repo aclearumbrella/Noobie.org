@@ -78,6 +78,7 @@
   /* video */
   .video{aspect-ratio:16/9;width:100%;border-radius:20px;border:1px dashed #3A4659;background:var(--card);display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:24px}
   .video video{width:100%;height:100%;border-radius:20px;display:block}
+  .promo{display:block;width:100%;max-width:340px;aspect-ratio:9/16;margin:0 auto;border-radius:20px;border:1px solid #2A3444;background:#000;object-fit:cover}
 
   /* split blocks */
   .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
@@ -193,15 +194,11 @@
 <section id="video" aria-labelledby="video-title">
   <h2 id="video-title">See it in action</h2>
   <p class="sub">A short look at Noobie.org.</p>
-  <!--
-    VIDEO: put your video file next to this page (for example noobie-promo.mp4),
-    then replace the <div class="video">…</div> below with:
-
-    <video class="video" controls preload="metadata" poster="noobie-poster.jpg">
-      <source src="noobie-promo.mp4" type="video/mp4">
-    </video>
-  -->
-  <div class="video">Promo video coming soon</div>
+  <!-- VIDEO: noobie-promo.mp4 and noobie-poster.jpg sit next to this page. -->
+  <video class="promo" controls playsinline preload="metadata" poster="noobie-poster.jpg">
+    <source src="noobie-promo.mp4" type="video/mp4">
+    Your browser can't play this video.
+  </video>
 </section>
 
 <!-- FEATURES -->
