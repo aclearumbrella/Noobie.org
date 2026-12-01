@@ -1,0 +1,375 @@
+package org.noobie.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.noobie.app.alerts.AlertSettings
+import org.noobie.app.alerts.SettingsStore
+import org.noobie.app.alerts.Voice
+import org.noobie.app.ble.BlePermissions
+import org.noobie.app.ble.WheelLink
+import org.noobie.app.ble.WheelLink.LinkState
+import org.noobie.app.ui.theme.Accent
+import org.noobie.app.ui.theme.Border
+import org.noobie.app.ui.theme.Card
+import org.noobie.app.ui.theme.OnAccent
+import org.noobie.app.ui.theme.TextMain
+import org.noobie.app.ui.theme.TextMuted
+import org.noobie.app.service.RideService
+import org.noobie.app.ui.theme.Warning
+
+/** Phase 2 screen: find a wheel, connect, and watch the raw data arrive. */
+@Composable
+fun ConnectScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val devices by WheelLink.devices.collectAsState()
+    val scanning by WheelLink.scanning.collectAsState()
+    val status by WheelLink.status.collectAsState()
+    val message by WheelLink.message.collectAsState()
+    val log by WheelLink.log.collectAsState()
+    val packets by WheelLink.packetCount.collectAsState()
+    val wheelData by WheelLink.wheelData.collectAsState()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        // Only Bluetooth is required; notifications are optional.
+        if (BlePermissions.hasAll(context)) WheelLink.startScan()
+        else WheelLink.setMessage("Noobie needs the Bluetooth (Nearby devices) permission to find your wheel.")
+    }
+
+    fun scan() {
+        val missing = (BlePermissions.needed() + BlePermissions.optional())
+            .filterNot { BlePermissions.granted(context, it) }
+        if (missing.isEmpty()) WheelLink.startScan()
+        else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    var showDiagnostics by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // ---- Top bar ----
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Wheel", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // ---- Connection status ----
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Label("WHEEL")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val dotColor = when (status.state) {
+                        LinkState.CONNECTED -> Accent
+                        LinkState.CONNECTING, LinkState.RECONNECTING -> Warning
+                        LinkState.DISCONNECTED -> TextMuted
+                    }
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = when (status.state) {
+                            LinkState.DISCONNECTED -> "Not connected"
+                            else -> status.deviceName
+                        },
+                        color = TextMain,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (status.detail.isNotEmpty()) {
+                    Text(status.detail, color = TextMuted, fontSize = 14.sp)
+                }
+                if (status.state != LinkState.DISCONNECTED) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = {
+                        WheelLink.disconnect()
+                        RideService.stop(context)
+                    }) {
+                        Text("Disconnect", color = TextMain)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Safety: Noobie never changes a wheel setting. It only listens, " +
+                        "plus one allow-listed name request for KingSong wheels.",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+
+        // ---- Voice and alerts ----
+        item { VoicePanel() }
+
+        // ---- Scan ----
+        item {
+            Column(Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { if (scanning) WheelLink.stopScan() else scan() },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                ) {
+                    Text(
+                        if (scanning) "Stop scanning" else "Scan for wheels",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (message.isNotEmpty()) {
+                    Text(message, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+
+        // ---- Devices found ----
+        items(devices, key = { it.address }) { device ->
+            DeviceRow(device) {
+                // Start the background service first so voice + connection survive screen-off.
+                RideService.start(context)
+                WheelLink.connect(device)
+            }
+        }
+
+        // ---- Raw data log ----
+        item {
+            Panel(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Label("DIAGNOSTICS · $packets PACKETS")
+                    OutlinedButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                        Text(if (showDiagnostics) "Hide" else "Show", color = TextMain)
+                    }
+                }
+                if (showDiagnostics) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Noobie raw log", WheelLink.logAsText()))
+                        Toast.makeText(context, "Log copied", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy log", color = TextMain) }
+                    OutlinedButton(onClick = { WheelLink.clearLog() }) { Text("Clear", color = TextMain) }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (log.isEmpty()) {
+                    Text("Nothing yet. Connect to a wheel to see its data.", color = TextMuted, fontSize = 13.sp)
+                }
+                // Newest first; show the latest 60 lines on screen (Copy log gets all 300).
+                log.takeLast(60).asReversed().forEach { line ->
+                    Text(
+                        line,
+                        color = TextMain,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceRow(device: WheelLink.FoundDevice, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(Card)
+            .border(1.dp, if (device.likelyWheel) Accent else Border, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(device.name, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (device.likelyWheel) "Looks like a wheel · tap to connect" else device.address,
+                color = if (device.likelyWheel) Accent else TextMuted,
+                fontSize = 12.sp,
+            )
+        }
+        Text("${device.rssi} dBm", color = signalColor(device.rssi), fontSize = 13.sp)
+    }
+}
+
+private fun signalColor(rssi: Int): Color = when {
+    rssi > -65 -> Accent
+    rssi > -85 -> TextMain
+    else -> TextMuted
+}
+
+/** Voice on/off, speed alert, how often to report, and a test button. */
+@Composable
+private fun VoicePanel() {
+    val context = LocalContext.current
+    val settings by SettingsStore.settings.collectAsState()
+    fun save(newSettings: AlertSettings) = SettingsStore.update(newSettings)
+
+    Panel(Modifier.fillMaxWidth()) {
+        Label("VOICE AND ALERTS")
+        Spacer(Modifier.height(4.dp))
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Voice", color = TextMain, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Switch(
+                checked = settings.voiceOn,
+                onCheckedChange = { save(settings.copy(voiceOn = it)) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = OnAccent),
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        StepperRow(
+            title = "Power alarm",
+            subtitle = "Warns before the motor runs out of power (cut-out risk). Load % = 100 − safety margin.",
+            value = if (settings.powerAlarmPercent == 0) "Off" else "${settings.powerAlarmPercent} %",
+            onMinus = {
+                val next = settings.powerAlarmPercent - 5
+                save(settings.copy(powerAlarmPercent = if (next < 50) 0 else next))
+            },
+            onPlus = {
+                val next = if (settings.powerAlarmPercent == 0) 50 else settings.powerAlarmPercent + 5
+                save(settings.copy(powerAlarmPercent = next.coerceAtMost(95)))
+            },
+        )
+        StepperRow(
+            title = "Speed alert",
+            subtitle = "Says your speed at or above this",
+            value = "${settings.speedAlertMph} mph",
+            onMinus = { save(settings.copy(speedAlertMph = (settings.speedAlertMph - 1).coerceAtLeast(5))) },
+            onPlus = { save(settings.copy(speedAlertMph = (settings.speedAlertMph + 1).coerceAtMost(50))) },
+        )
+        StepperRow(
+            title = "Temperature alarm",
+            subtitle = "Wheel temperature at or above this",
+            value = if (settings.tempAlarmF == 0) "Off" else "${settings.tempAlarmF} °F",
+            onMinus = {
+                val next = settings.tempAlarmF - 5
+                save(settings.copy(tempAlarmF = if (next < 100) 0 else next))
+            },
+            onPlus = {
+                val next = if (settings.tempAlarmF == 0) 100 else settings.tempAlarmF + 5
+                save(settings.copy(tempAlarmF = next.coerceAtMost(180)))
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Text("Status report every", color = TextMain, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0.5 to "½ mi", 1.0 to "1 mi", 2.0 to "2 mi", 0.0 to "Off").forEach { (miles, label) ->
+                val selected = settings.reportEveryMiles == miles
+                if (selected) {
+                    Button(
+                        onClick = {},
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                    ) { Text(label) }
+                } else {
+                    OutlinedButton(onClick = { save(settings.copy(reportEveryMiles = miles)) }) {
+                        Text(label, color = TextMain)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = {
+            Voice.init(context)
+            Voice.speak("Noobie voice check. Speed alert at ${settings.speedAlertMph} miles per hour.", urgent = true)
+        }) { Text("Test voice", color = TextMain) }
+    }
+}
+
+/** A setting with − and + buttons, used for alarm levels. */
+@Composable
+private fun StepperRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontSize = 16.sp)
+            Text(subtitle, color = TextMuted, fontSize = 12.sp)
+        }
+        OutlinedButton(onClick = onMinus) { Text("−", color = TextMain, fontSize = 18.sp) }
+        Text(
+            value,
+            color = Warning,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        OutlinedButton(onClick = onPlus) { Text("+", color = TextMain, fontSize = 18.sp) }
+    }
+}
