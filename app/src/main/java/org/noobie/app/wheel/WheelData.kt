@@ -23,7 +23,13 @@ data class WheelData(
     val loadPercent: Int = -1,
 
     // Battery
+    /**
+     * Steady battery %: only updated when the wheel is barely pulling power (under 2 A),
+     * so it doesn't dip every time you accelerate. Used for the screen and voice.
+     */
     val batteryPercent: Int = 0,
+    /** Battery % from the voltage right now; drops under load ("voltage sag"). -1 = unknown. */
+    val batteryUnderLoadPercent: Int = -1,
     val voltage: Double = 0.0,
     val currentA: Double = 0.0,
     val charging: Boolean = false,
@@ -50,7 +56,24 @@ data class WheelData(
 
     /** When the last live packet arrived (ms since 1970), 0 = never. */
     val updatedAtMs: Long = 0L,
+
+    // Safe speed model (see LoadModel)
+    val modelReady: Boolean = false,
+    val loadK: Double = 0.0,
+    val loadR: Double = 0.0,
+    val sagVPerA: Double = LoadModel.DEFAULT_SAG,
+    val modelSamples: Int = 0,
+    /** Battery voltage at rest (updated when current is low). 0 = unknown. */
+    val restVoltage: Double = 0.0,
 ) {
+    /**
+     * Speed (km/h) where load would reach alarmPct under a firm push, at the battery's present level.
+     * Null while the model is still learning.
+     */
+    fun safeSpeedKmh(alarmPct: Int): Double? =
+        if (!modelReady) null
+        else LoadModel(loadK, loadR, sagVPerA, modelSamples).safeSpeedKmh(restVoltage, alarmPct)
+
     /** Power in watts = volts × amps. */
     val powerW: Double get() = voltage * currentA
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -137,8 +138,8 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
                 if (status.state != LinkState.DISCONNECTED) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = {
+                        // The background service stops by itself when no wheel and no trip.
                         WheelLink.disconnect()
-                        RideService.stop(context)
                     }) {
                         Text("Disconnect", color = TextMain)
                     }
@@ -155,6 +156,9 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
 
         // ---- Voice and alerts ----
         item { VoicePanel() }
+
+        // ---- Trip settings ----
+        item { TripSettingsPanel() }
 
         // ---- Scan ----
         item {
@@ -295,6 +299,12 @@ private fun VoicePanel() {
                 save(settings.copy(powerAlarmPercent = next.coerceAtMost(95)))
             },
         )
+        SwitchRow(
+            title = "Safe speed voice",
+            subtitle = "Says your safe speed in reports and warns when you ride above it",
+            checked = settings.safeSpeedVoice,
+            onChange = { save(settings.copy(safeSpeedVoice = it)) },
+        )
         StepperRow(
             title = "Speed alert",
             subtitle = "Says your speed at or above this",
@@ -317,7 +327,28 @@ private fun VoicePanel() {
         )
 
         Spacer(Modifier.height(12.dp))
-        Text("Status report every", color = TextMain, fontSize = 16.sp)
+        Text("Speed and battery every", color = TextMain, fontSize = 16.sp)
+        Text("Only while moving", color = TextMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(30 to "30 s", 60 to "1 min", 120 to "2 min", 0 to "Off").forEach { (seconds, label) ->
+                if (settings.reportEverySec == seconds) {
+                    Button(
+                        onClick = {},
+                        contentPadding = ChoicePadding,
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                    ) { Text(label) }
+                } else {
+                    OutlinedButton(onClick = { save(settings.copy(reportEverySec = seconds)) }, contentPadding = ChoicePadding) {
+                        Text(label, color = TextMain)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Full status report every", color = TextMain, fontSize = 16.sp)
+        Text("Miles, speed, wheel and phone battery", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0.5 to "½ mi", 1.0 to "1 mi", 2.0 to "2 mi", 0.0 to "Off").forEach { (miles, label) ->
@@ -325,10 +356,11 @@ private fun VoicePanel() {
                 if (selected) {
                     Button(
                         onClick = {},
+                        contentPadding = ChoicePadding,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                     ) { Text(label) }
                 } else {
-                    OutlinedButton(onClick = { save(settings.copy(reportEveryMiles = miles)) }) {
+                    OutlinedButton(onClick = { save(settings.copy(reportEveryMiles = miles)) }, contentPadding = ChoicePadding) {
                         Text(label, color = TextMain)
                     }
                 }
@@ -373,3 +405,53 @@ private fun StepperRow(
         OutlinedButton(onClick = onPlus) { Text("+", color = TextMain, fontSize = 18.sp) }
     }
 }
+
+/** Trip recording choices. GPS route is ON by default. */
+@Composable
+private fun TripSettingsPanel() {
+    val settings by SettingsStore.settings.collectAsState()
+    Panel(Modifier.fillMaxWidth()) {
+        Label("TRIPS")
+        SwitchRow(
+            title = "Record GPS route",
+            subtitle = "Draws your ride on the map. Uses the phone's GPS while a trip is recording.",
+            checked = settings.gpsRoute,
+            onChange = { SettingsStore.update(settings.copy(gpsRoute = it)) },
+        )
+        SwitchRow(
+            title = "Street map",
+            subtitle = "Map tiles under your route (needs internet; the map server sees roughly where you are). Off = offline drawing.",
+            checked = settings.streetMap,
+            onChange = { SettingsStore.update(settings.copy(streetMap = it)) },
+        )
+        SwitchRow(
+            title = "Auto-start trip",
+            subtitle = "Start recording when the wheel connects",
+            checked = settings.autoStartTrip,
+            onChange = { SettingsStore.update(settings.copy(autoStartTrip = it)) },
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontSize = 16.sp)
+            Text(subtitle, color = TextMuted, fontSize = 12.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = OnAccent),
+        )
+    }
+}
+
+/** Tighter padding so four choice buttons fit on one row. */
+private val ChoicePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

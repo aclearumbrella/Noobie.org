@@ -20,7 +20,9 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.wheel.KingSongDecoder
+import org.noobie.app.wheel.LoadModel
 import org.noobie.app.wheel.WheelData
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -210,7 +212,15 @@ object WheelLink {
         targetName = device.name
         userWantsConnection = true
         _wheelData.value = null
-        decoder = if (device.name.uppercase(Locale.US).startsWith("KS")) KingSongDecoder(device.name) else null
+        decoder = if (device.name.uppercase(Locale.US).startsWith("KS")) {
+            // Safe speed: start from what was learned on earlier rides with this wheel,
+            // or from Sean's S18 ride for an S18, or learn from scratch.
+            val model = SettingsStore.loadModel(device.name)
+                ?: if (device.name.uppercase(Locale.US).contains("S18")) LoadModel.kingSongS18Prior() else LoadModel()
+            KingSongDecoder(device.name, model = model)
+        } else {
+            null
+        }
         if (decoder == null) addLog("No decoder for this wheel yet (KingSong only in Phase 3). Raw data only.")
         addLog("Connecting to ${device.name} (${device.address})")
         openGatt(reconnecting = false)
@@ -409,6 +419,12 @@ object WheelLink {
             "----"
         }
         addLog("${value.size}B $kind ${toHex(value)}")
+    }
+
+    /** Save what the Safe speed model has learned for the connected wheel. */
+    fun saveModel() {
+        val d = decoder ?: return
+        SettingsStore.saveModel(targetName, d.model)
     }
 
     fun clearLog() {

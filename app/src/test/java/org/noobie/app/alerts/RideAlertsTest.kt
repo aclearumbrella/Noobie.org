@@ -8,7 +8,8 @@ import org.noobie.app.wheel.WheelData
 /** Run in Android Studio: right-click this file > Run 'RideAlertsTest'. */
 class RideAlertsTest {
 
-    private val s = AlertSettings(voiceOn = true, speedAlertMph = 15, reportEveryMiles = 1.0)
+    // Time reports off here; they have their own tests below.
+    private val s = AlertSettings(voiceOn = true, speedAlertMph = 15, reportEveryMiles = 1.0, reportEverySec = 0)
     private fun wheel(
         mph: Double = 0.0,
         battery: Int = 95,
@@ -146,5 +147,89 @@ class RideAlertsTest {
         assertEquals(listOf("Temperature high. 141 degrees"), texts(a.evaluate(500, wheel(tempF = 141.0), true, 80, s)))
         assertEquals(emptyList<String>(), texts(a.evaluate(30_000, wheel(tempF = 142.0), true, 80, s)))
         assertEquals(listOf("Temperature high. 143 degrees"), texts(a.evaluate(61_000, wheel(tempF = 143.0), true, 80, s)))
+    }
+
+    @Test
+    fun timeReportEveryMinuteWhileMoving() {
+        val a = RideAlerts()
+        val t = s.copy(reportEverySec = 60)
+        a.evaluate(0, wheel(mph = 12.0, battery = 95), true, 80, t)                 // "Wheel connected…"
+        assertEquals(emptyList<String>(), texts(a.evaluate(30_000, wheel(mph = 12.0, battery = 95), true, 80, t)))
+        assertEquals(listOf("Speed 13. Battery 94"), texts(a.evaluate(60_500, wheel(mph = 12.6, battery = 94), true, 80, t)))
+        assertEquals(emptyList<String>(), texts(a.evaluate(90_000, wheel(mph = 12.0, battery = 94), true, 80, t)))
+        assertEquals(listOf("Speed 11. Battery 94"), texts(a.evaluate(121_000, wheel(mph = 11.0, battery = 94), true, 80, t)))
+    }
+
+    @Test
+    fun timeReportQuietWhenStopped() {
+        val a = RideAlerts()
+        val t = s.copy(reportEverySec = 30)
+        a.evaluate(0, wheel(mph = 0.0), true, 80, t)
+        assertEquals(emptyList<String>(), texts(a.evaluate(45_000, wheel(mph = 0.5), true, 80, t)))
+        // Starts moving again: report right away, since it's overdue
+        assertEquals(listOf("Speed 8. Battery 95"), texts(a.evaluate(46_000, wheel(mph = 8.0), true, 80, t)))
+    }
+
+    @Test
+    fun timeReportGivesWayToAlarms() {
+        val a = RideAlerts()
+        val t = s.copy(reportEverySec = 30)
+        a.evaluate(0, wheel(mph = 10.0), true, 80, t)
+        // Due at 30 s, but the speed alert is speaking: skip the report this time
+        assertEquals(listOf("Speed 16"), texts(a.evaluate(31_000, wheel(mph = 16.0), true, 80, t)))
+        assertEquals(listOf("Speed 12. Battery 95"), texts(a.evaluate(31_500, wheel(mph = 12.0), true, 80, t)))
+    }
+
+    /** A wheel with the S18 model learned, at today's battery (73.8 V at rest): safe speed about 25.6 mph at 80 %. */
+    private fun learnedWheel(mph: Double, load: Int = 40) = wheel(mph = mph, load = load).copy(
+        modelReady = true, loadK = 1.292, loadR = 0.278, sagVPerA = 0.144, modelSamples = 50, restVoltage = 73.8,
+    )
+
+    @Test
+    fun safeSpeedWarningBeatsSpeedAlert() {
+        val a = RideAlerts()
+        a.evaluate(0, learnedWheel(mph = 10.0), true, 80, s)
+        // 26 mph: over the 15 mph speed alert AND over the safe speed: only the safe speed is said
+        val w = a.evaluate(500, learnedWheel(mph = 26.0), true, 80, s)
+        assertEquals(listOf("Safe speed 26"), texts(w))
+        assertTrue(w[0].urgent)
+        assertEquals(emptyList<String>(), texts(a.evaluate(3000, learnedWheel(mph = 26.0), true, 80, s)))
+        assertEquals(listOf("Safe speed 26"), texts(a.evaluate(5600, learnedWheel(mph = 26.0), true, 80, s)))
+    }
+
+    @Test
+    fun powerAlarmBeatsSafeSpeed() {
+        val a = RideAlerts()
+        a.evaluate(0, learnedWheel(mph = 10.0), true, 80, s)
+        assertEquals(listOf("Power 85"), texts(a.evaluate(500, learnedWheel(mph = 27.0, load = 85), true, 80, s)))
+    }
+
+    @Test
+    fun lowerPowerAlarmLowersSafeSpeed() {
+        val a = RideAlerts()
+        val s70 = s.copy(powerAlarmPercent = 70)
+        a.evaluate(0, learnedWheel(mph = 10.0), true, 80, s70)
+        // 23 mph is under the 80 % safe speed (25.6) but over the 70 % one (about 22)
+        assertEquals(listOf("Safe speed 22"), texts(a.evaluate(500, learnedWheel(mph = 23.0), true, 80, s70)))
+    }
+
+    @Test
+    fun timeReportIncludesSafeSpeed() {
+        val a = RideAlerts()
+        val t = s.copy(reportEverySec = 60, speedAlertMph = 30)
+        a.evaluate(0, learnedWheel(mph = 18.0), true, 80, t)
+        assertEquals(
+            listOf("Speed 18. Safe 26. Battery 95"),
+            texts(a.evaluate(61_000, learnedWheel(mph = 18.0), true, 80, t)),
+        )
+    }
+
+    @Test
+    fun safeSpeedVoiceOff() {
+        val a = RideAlerts()
+        val off = s.copy(safeSpeedVoice = false, reportEverySec = 60, speedAlertMph = 40)
+        a.evaluate(0, learnedWheel(mph = 18.0), true, 80, off)
+        assertEquals(emptyList<String>(), texts(a.evaluate(500, learnedWheel(mph = 27.0), true, 80, off)))
+        assertEquals(listOf("Speed 18. Battery 95"), texts(a.evaluate(61_000, learnedWheel(mph = 18.0), true, 80, off)))
     }
 }

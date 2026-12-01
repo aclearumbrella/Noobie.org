@@ -58,6 +58,15 @@ fun RideScreen(
     onLinkClick: () -> Unit,
     modifier: Modifier = Modifier,
     stale: Boolean = false,
+    /** True while a trip is recording. */
+    tripRecording: Boolean = false,
+    /** e.g. "0:12:34 · 2.31 mi" while recording. */
+    tripStatus: String = "",
+    /** Recorded trip distance in miles (shown in the TRIP tile while recording). */
+    tripMiles: Double? = null,
+    onTripClick: () -> Unit = {},
+    /** Safe speed in mph for a real wheel; null = not known yet (or pretend wheel). */
+    safeMph: Double? = null,
 ) {
     Column(
         modifier = modifier
@@ -66,7 +75,7 @@ fun RideScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Header(linkText, linkOn, onLinkClick)
-        SpeedPanel(data, stale)
+        SpeedPanel(data, stale, safeMph)
         BatteryPanel(data)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile("TEMP", fmt(Units.celsiusToF(data.temperatureC), 0), "°F", Modifier.weight(1f))
@@ -74,18 +83,26 @@ fun RideScreen(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile("POWER", fmt(data.powerW, 0), "W", Modifier.weight(1f))
-            Tile("TRIP", fmt(Units.kmToMiles(data.tripKm), 2), "mi", Modifier.weight(1f))
+            Tile("TRIP", fmt(tripMiles ?: Units.kmToMiles(data.tripKm), 2), "mi", Modifier.weight(1f))
         }
         Spacer(Modifier.weight(1f))
         Button(
-            onClick = { /* Phase 5: trip recording */ },
+            onClick = onTripClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+            colors = if (tripRecording) {
+                ButtonDefaults.buttonColors(containerColor = Warning, contentColor = OnAccent)
+            } else {
+                ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
+            },
         ) {
-            Text("Start trip", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (tripRecording) "Stop trip · $tripStatus" else "Start trip",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
         Spacer(Modifier.height(4.dp))
     }
@@ -132,15 +149,22 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit) {
 }
 
 @Composable
-private fun SpeedPanel(data: WheelData, stale: Boolean) {
+private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?) {
+    val mph = Units.kmhToMph(data.speedKmh)
     val overAlarm = data.speedKmh >= data.alarmSpeedKmh
+    // Safe speed (real wheel, model learned): the bar fills toward it; orange from 90 %.
+    val nearSafe = safeMph != null && safeMph > 0 && mph >= safeMph * 0.9
     // Stale = the wheel stopped sending. Grey out the number so it can't be mistaken for live.
     val speedColor = when {
         stale -> TextMuted
-        overAlarm -> Warning
+        nearSafe || overAlarm -> Warning
         else -> TextMain
     }
-    val fraction = if (data.alarmSpeedKmh > 0) (data.speedKmh / data.alarmSpeedKmh).toFloat() else 0f
+    val fraction = when {
+        safeMph != null && safeMph > 0 -> (mph / safeMph).toFloat()
+        data.alarmSpeedKmh > 0 -> (data.speedKmh / data.alarmSpeedKmh).toFloat()
+        else -> 0f
+    }
 
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -148,14 +172,14 @@ private fun SpeedPanel(data: WheelData, stale: Boolean) {
             Label("MPH")
         }
         Text(
-            text = fmt(Units.kmhToMph(data.speedKmh), 1),
+            text = fmt(mph, 1),
             style = NumberStyle.copy(fontSize = 110.sp, lineHeight = 110.sp),
             color = speedColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
-        Bar(fraction, if (overAlarm) Warning else Accent, 10.dp)
+        Bar(fraction, if (nearSafe || overAlarm) Warning else Accent, 10.dp)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
@@ -165,9 +189,20 @@ private fun SpeedPanel(data: WheelData, stale: Boolean) {
             )
             Text(
                 text = buildAnnotatedString {
-                    append("Alarm at ")
-                    withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
-                        append(fmt(Units.kmhToMph(data.alarmSpeedKmh), 1))
+                    when {
+                        safeMph != null -> {
+                            append("Safe speed ")
+                            withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
+                                append(fmt(safeMph, 1))
+                            }
+                        }
+                        data.isReal -> append("Safe speed: learning…")
+                        else -> {
+                            append("Alarm at ")
+                            withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
+                                append(fmt(Units.kmhToMph(data.alarmSpeedKmh), 1))
+                            }
+                        }
                     }
                 },
                 color = TextMuted,

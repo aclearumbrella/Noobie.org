@@ -23,7 +23,7 @@ import org.noobie.app.wheel.WheelData
 
 /** Every value Noobie knows about the wheel, grouped. */
 @Composable
-fun LiveDataScreen(data: WheelData, stale: Boolean, modifier: Modifier = Modifier) {
+fun LiveDataScreen(data: WheelData, stale: Boolean, modifier: Modifier = Modifier, safeMph: Double? = null) {
     val d = data
     val groups = listOf(
         "RIDING" to listOf(
@@ -34,9 +34,19 @@ fun LiveDataScreen(data: WheelData, stale: Boolean, modifier: Modifier = Modifie
             "Wheel speed limit" to if (d.wheelSpeedLimitKmh > 0) "${fmt(Units.kmhToMph(d.wheelSpeedLimitKmh), 1)} mph" else "—",
             "Load (power used)" to if (d.loadPercent >= 0) "${d.loadPercent} %" else "—",
             "Safety margin" to if (d.loadPercent >= 0) "${100 - d.loadPercent} %" else "—",
+            "Safe speed (at your power alarm)" to (safeMph?.let { "${fmt(it, 1)} mph" } ?: if (d.isReal) "learning…" else "—"),
+            "Safe speed model" to if (d.modelReady) {
+                "${d.modelSamples} samples · ${fmt(d.loadK, 2)} V per km/h · ${fmt(d.loadR, 2)} V per A"
+            } else if (d.isReal) {
+                "learning (${d.modelSamples} of 50)"
+            } else {
+                "—"
+            },
+            "Battery sag" to if (d.isReal) "${fmt(d.sagVPerA, 2)} V per A" else "—",
         ),
         "BATTERY" to listOf(
             "Battery" to "${d.batteryPercent} %" + if (d.batteryGuessed) " (guessed)" else "",
+            "Battery under load" to if (d.batteryUnderLoadPercent >= 0) "${d.batteryUnderLoadPercent} %" else "—",
             "Voltage" to "${fmt(d.voltage, 2)} V",
             "Current" to "${fmt(d.currentA, 2)} A",
             "Power" to "${fmt(d.powerW, 0)} W",

@@ -102,4 +102,33 @@ class KingSongDecoderTest {
         assertEquals(0, KingSongDecoder.batteryPercent(60.0, 84))
         assertEquals(50, KingSongDecoder.batteryPercent(72.5, 84))
     }
+
+    @Test
+    fun batteryStaysSteadyUnderLoad() {
+        // Real packets rebuilt from Sean's Dec 1 ride: 75.14 V at rest (0 A),
+        // then 70.04 V while pulling 22.33 A at 23.6 mph.
+        val d = KingSongDecoder("KSN-S18Pro+--5909")
+        d.decode(live(voltage = 75.14, current = 0.0))
+        assertEquals(63, d.data.batteryPercent)
+        d.decode(live(voltage = 70.04, current = 22.33))
+        assertEquals(63, d.data.batteryPercent)            // steady: not fooled by the sag
+        assertEquals(37, d.data.batteryUnderLoadPercent)   // the sagging value is still available
+        d.decode(live(voltage = 73.84, current = 0.0))      // stopped at the end of the ride
+        assertEquals(56, d.data.batteryPercent)
+    }
+
+    /** Builds a KingSong A9 live packet. */
+    private fun live(voltage: Double, current: Double): ByteArray {
+        val p = ByteArray(20)
+        p[0] = 0xAA.toByte(); p[1] = 0x55
+        val v = Math.round(voltage * 100).toInt()
+        p[2] = (v and 0xFF).toByte(); p[3] = (v shr 8).toByte()
+        // total distance 98.952 km = 98952 m: high word first, each word low byte first
+        p[6] = 0x01; p[7] = 0x00; p[8] = (98952 and 0xFF).toByte(); p[9] = ((98952 shr 8) and 0xFF).toByte()
+        val c = Math.round(current * 100).toInt()
+        p[10] = (c and 0xFF).toByte(); p[11] = (c shr 8).toByte()
+        p[12] = 0x58; p[13] = 0x02 // 6.00 °C
+        p[16] = 0xA9.toByte(); p[17] = 0x14; p[18] = 0x5A; p[19] = 0x5A
+        return p
+    }
 }

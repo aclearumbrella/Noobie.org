@@ -1,5 +1,6 @@
 package org.noobie.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
@@ -28,12 +30,18 @@ import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.WheelLink
 import org.noobie.app.ble.WheelLink.LinkState
+import org.noobie.app.trips.LocationTracker
+import org.noobie.app.trips.TripPoint
+import org.noobie.app.trips.TripRecorder
+import org.noobie.app.trips.TripStore
+import org.noobie.app.trips.TripSummary
 import java.util.Locale
 
 /**
- * Keeps Noobie connected and talking while the screen is off or the phone is in a pocket.
+ * Keeps Noobie connected, talking and recording while the screen is off or the phone is in a pocket.
  * Shows a notification while running (Android requires this).
- * Started when you connect to a wheel; stopped when you tap Disconnect.
+ *
+ * Runs while a wheel is connected OR a trip is recording; stops itself when neither is true.
  */
 class RideService : Service() {
 
@@ -41,6 +49,10 @@ class RideService : Service() {
     private var loop: Job? = null
     private val alerts = RideAlerts()
     private var lastNotificationMs = 0L
+    private var lastRecordMs = 0L
+    private var wasFresh = false
+    private var idleSinceMs = 0L
+    private var lastModelSaveMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -48,16 +60,19 @@ class RideService : Service() {
         super.onCreate()
         SettingsStore.init(this)
         Voice.init(this)
+        WheelLink.init(this)
         createChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            buildNotification("Connecting to your wheel…"),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
-        )
+        if (!goForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent?.action) {
+            ACTION_START_TRIP -> startTrip()
+            ACTION_STOP_TRIP -> stopTrip()
+        }
         if (loop == null) {
             loop = scope.launch {
                 while (isActive) {
@@ -66,30 +81,146 @@ class RideService : Service() {
                 }
             }
         }
-        // If Android kills us, don't restart on our own: the rider reconnects in the app.
+        // If Android kills us, don't restart on our own: the rider restarts in the app.
         return START_NOT_STICKY
     }
+
+    /**
+     * Android 14+ only allows each foreground "type" if its permission is granted,
+     * so we only ask for the types we're allowed: Bluetooth and/or location.
+     */
+    private fun goForeground(): Boolean {
+        var types = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val bluetoothOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                granted(Manifest.permission.BLUETOOTH_CONNECT)
+            if (bluetoothOk) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (LocationTracker.hasPermission(this)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (types == 0) return false
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification("Starting…"), types)
+        return true
+    }
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    // ---------------- Trips ----------------
+
+    private fun startTrip() {
+        if (TripRecorder.state.value.recording) return
+        val now = System.currentTimeMillis()
+        TripRecorder.start(TripStore.dir(this), now)
+        lastRecordMs = 0L
+        val gpsWanted = SettingsStore.settings.value.gpsRoute
+        val gpsStarted = gpsWanted && LocationTracker.start(this)
+        val message = when {
+            !gpsWanted -> "Trip started."
+            gpsStarted && LocationTracker.gpsEnabled(this) -> "Trip started. Recording your route."
+            gpsStarted -> "Trip started. Location is turned off on this phone, so no route."
+            else -> "Trip started. No location permission, so no route."
+        }
+        if (SettingsStore.settings.value.voiceOn) Voice.speak(message)
+    }
+
+    private fun stopTrip() {
+        val summary = TripRecorder.stop()
+        LocationTracker.stop()
+        if (SettingsStore.settings.value.voiceOn) {
+            Voice.speak(if (summary == null) "Trip too short, not saved." else "Trip saved. " + spoken(summary))
+        }
+    }
+
+    private fun spoken(s: TripSummary): String {
+        val miles = s.distanceKm * RideAlerts.MILES_PER_KM
+        val minutes = s.durationSec / 60
+        return String.format(Locale.US, "%.1f miles, %d minutes.", miles, minutes)
+    }
+
+    // ---------------- Every half second ----------------
 
     private fun tick() {
         val now = System.currentTimeMillis()
         val data = WheelLink.wheelData.value
         val status = WheelLink.status.value
+        val settings = SettingsStore.settings.value
         val fresh = data != null && status.state == LinkState.CONNECTED && now - data.updatedAtMs < 2_000
+        val recording = TripRecorder.state.value.recording
 
-        alerts.evaluate(now, data, fresh, phoneBattery(), SettingsStore.settings.value)
+        // Auto-start a trip the first time fresh wheel data arrives (if the rider turned it on).
+        if (fresh && !wasFresh && settings.autoStartTrip && !recording) startTrip()
+        wasFresh = fresh
+
+        // Voice alerts
+        alerts.evaluate(now, data, fresh, phoneBattery(), settings)
             .forEach { Voice.speak(it.text, it.urgent) }
 
+        // Trip recording: one row per second
+        if (TripRecorder.state.value.recording && now - lastRecordMs >= 1_000) {
+            lastRecordMs = now
+            val loc = LocationTracker.location.value?.takeIf { now - it.time < 5_000 }
+            val d = if (fresh) data else null
+            TripRecorder.record(
+                TripPoint(
+                    timeMs = now,
+                    lat = loc?.latitude,
+                    lon = loc?.longitude,
+                    altM = loc?.takeIf { it.hasAltitude() }?.altitude,
+                    gpsSpeedKmh = loc?.takeIf { it.hasSpeed() }?.speed?.let { it * 3.6 },
+                    accuracyM = loc?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(),
+                    wheelSpeedKmh = d?.speedKmh,
+                    batteryPct = d?.batteryPercent,
+                    voltage = d?.voltage,
+                    currentA = d?.currentA,
+                    loadPct = d?.loadPercent?.takeIf { it >= 0 },
+                    tempC = d?.temperatureC,
+                    wheelTotalKm = d?.totalKm,
+                )
+            )
+        }
+
+        // Save what the Safe speed model learned, every 30 s while connected
+        if (fresh && now - lastModelSaveMs >= 30_000) {
+            lastModelSaveMs = now
+            WheelLink.saveModel()
+        }
+
+        // Notification text, every 2 s
         if (now - lastNotificationMs >= 2_000) {
             lastNotificationMs = now
-            val text = when {
-                fresh && data != null -> String.format(
-                    Locale.US, "%s · %.1f mph · battery %d%%",
-                    status.deviceName, data.speedKmh * RideAlerts.MILES_PER_KM, data.batteryPercent,
-                )
-                status.state == LinkState.RECONNECTING -> "Wheel connection lost · reconnecting…"
-                else -> "Waiting for wheel data…"
-            }
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(text))
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, buildNotification(notificationText(fresh, status.deviceName, status.state)))
+        }
+
+        // Nothing to do (no wheel, no trip) for 5 s: stop the service.
+        val idle = status.state == LinkState.DISCONNECTED && !TripRecorder.state.value.recording
+        if (idle) {
+            if (idleSinceMs == 0L) idleSinceMs = now
+            if (now - idleSinceMs > 5_000) stopSelf()
+        } else {
+            idleSinceMs = 0L
+        }
+    }
+
+    private fun notificationText(fresh: Boolean, wheel: String, state: LinkState): String {
+        val data = WheelLink.wheelData.value
+        val trip = TripRecorder.state.value
+        val wheelPart = when {
+            fresh && data != null -> String.format(
+                Locale.US, "%s · %.1f mph · %d%%",
+                wheel, data.speedKmh * RideAlerts.MILES_PER_KM, data.batteryPercent,
+            )
+            state == LinkState.RECONNECTING -> "Wheel connection lost · reconnecting…"
+            state == LinkState.DISCONNECTED -> "No wheel"
+            else -> "Waiting for wheel data…"
+        }
+        return if (trip.recording) {
+            String.format(
+                Locale.US, "Recording trip · %.2f mi · %s",
+                trip.summary.distanceKm * RideAlerts.MILES_PER_KM, wheelPart,
+            )
+        } else {
+            wheelPart
         }
     }
 
@@ -100,7 +231,7 @@ class RideService : Service() {
 
     private fun createChannel() {
         val channel = NotificationChannel(CHANNEL_ID, "Riding", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Shows while Noobie is connected to your wheel"
+            description = "Shows while Noobie is connected to your wheel or recording a trip"
         }
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
@@ -122,6 +253,10 @@ class RideService : Service() {
     }
 
     override fun onDestroy() {
+        WheelLink.saveModel()
+        // If Android or the rider stops us mid-trip, save what we have.
+        if (TripRecorder.state.value.recording) TripRecorder.stop()
+        LocationTracker.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -129,9 +264,23 @@ class RideService : Service() {
     companion object {
         private const val CHANNEL_ID = "riding"
         private const val NOTIFICATION_ID = 1
+        private const val ACTION_START_TRIP = "org.noobie.app.START_TRIP"
+        private const val ACTION_STOP_TRIP = "org.noobie.app.STOP_TRIP"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, RideService::class.java))
+        }
+
+        fun startTrip(context: Context) {
+            ContextCompat.startForegroundService(
+                context, Intent(context, RideService::class.java).setAction(ACTION_START_TRIP),
+            )
+        }
+
+        fun stopTrip(context: Context) {
+            ContextCompat.startForegroundService(
+                context, Intent(context, RideService::class.java).setAction(ACTION_STOP_TRIP),
+            )
         }
 
         fun stop(context: Context) {

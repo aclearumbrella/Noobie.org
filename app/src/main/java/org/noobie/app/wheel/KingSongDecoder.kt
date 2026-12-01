@@ -23,6 +23,8 @@ import kotlin.math.min
 class KingSongDecoder(
     bluetoothName: String = "",
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Learns this wheel's load behaviour for Safe speed. Start from a saved or default model. */
+    val model: LoadModel = LoadModel(),
 ) {
     var data = WheelData(wheelName = bluetoothName, connected = true, isReal = true)
         private set
@@ -31,6 +33,8 @@ class KingSongDecoder(
     private var haveLastLive = false
     private var movingSeconds = 0.0
     private var movingKm = 0.0
+    private var steadyBattery = -1
+    private var steadyVoltage = -1.0
 
     /** Decode one packet. Returns true if it was a KingSong packet we understand. */
     fun decode(p: ByteArray): Boolean {
@@ -69,6 +73,14 @@ class KingSongDecoder(
         haveLastLive = true
 
         val (voltClass, guessed) = voltageClass(voltage)
+        val livePct = batteryPercent(voltage, voltClass)
+        // Voltage sags under load, which makes battery % dip while accelerating.
+        // Only trust it when current is low (stopped, coasting); otherwise keep the last steady value.
+        if (steadyBattery < 0 || abs(current) < STEADY_CURRENT_A) {
+            steadyBattery = livePct
+            steadyVoltage = voltage
+        }
+        model.update(speed, current, voltage, data.loadPercent)
         data = data.copy(
             voltage = voltage,
             speedKmh = speed,
@@ -77,7 +89,14 @@ class KingSongDecoder(
             temperatureC = tempC,
             topSpeedKmh = max(data.topSpeedKmh, speed),
             avgSpeedKmh = if (movingSeconds > 0) movingKm / (movingSeconds / 3600.0) else 0.0,
-            batteryPercent = batteryPercent(voltage, voltClass),
+            batteryPercent = steadyBattery,
+            batteryUnderLoadPercent = livePct,
+            modelReady = model.ready,
+            loadK = model.k,
+            loadR = model.r,
+            sagVPerA = model.sag,
+            modelSamples = model.samples,
+            restVoltage = steadyVoltage,
             voltageClass = voltClass,
             batteryGuessed = guessed,
             updatedAtMs = now,
@@ -134,6 +153,9 @@ class KingSongDecoder(
     }
 
     companion object {
+        /** Battery % is only updated when the current is below this (amps). */
+        const val STEADY_CURRENT_A = 2.0
+
         /** Linear battery %, same ranges WheelLog uses by default. */
         fun batteryPercent(voltage: Double, voltClass: Int): Int {
             val (empty, full) = when (voltClass) {
