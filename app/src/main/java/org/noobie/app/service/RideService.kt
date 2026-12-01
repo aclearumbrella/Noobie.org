@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import org.noobie.app.MainActivity
 import org.noobie.app.alerts.RideAlerts
+import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.WheelLink
@@ -112,6 +113,8 @@ class RideService : Service() {
         val now = System.currentTimeMillis()
         TripRecorder.start(TripStore.dir(this), now)
         lastRecordMs = 0L
+        // A new trip gets a fresh preflight limit with the latest battery reading.
+        alerts.resetPreflight()
         val gpsWanted = SettingsStore.settings.value.gpsRoute
         val gpsStarted = gpsWanted && LocationTracker.start(this)
         val message = when {
@@ -154,6 +157,7 @@ class RideService : Service() {
         // Voice alerts
         alerts.evaluate(now, data, fresh, phoneBattery(), settings)
             .forEach { Voice.speak(it.text, it.urgent) }
+        RideState.setTripLimit(if (settings.preflightLimit) alerts.tripLimitMph else null)
 
         // Trip recording: one row per second
         if (TripRecorder.state.value.recording && now - lastRecordMs >= 1_000) {
@@ -254,6 +258,7 @@ class RideService : Service() {
 
     override fun onDestroy() {
         WheelLink.saveModel()
+        RideState.setTripLimit(null)
         // If Android or the rider stops us mid-trip, save what we have.
         if (TripRecorder.state.value.recording) TripRecorder.stop()
         LocationTracker.stop()

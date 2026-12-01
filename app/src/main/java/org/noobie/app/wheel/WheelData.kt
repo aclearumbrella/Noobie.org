@@ -70,9 +70,9 @@ data class WheelData(
      * Speed (km/h) where load would reach alarmPct under a firm push, at the battery's present level.
      * Null while the model is still learning.
      */
-    fun safeSpeedKmh(alarmPct: Int): Double? =
+    fun safeSpeedKmh(alarmPct: Int, pushA: Double = LoadModel.ASSUMED_PUSH_A): Double? =
         if (!modelReady) null
-        else LoadModel(loadK, loadR, sagVPerA, modelSamples).safeSpeedKmh(restVoltage, alarmPct)
+        else LoadModel(loadK, loadR, sagVPerA, modelSamples).safeSpeedKmh(restVoltage, alarmPct, pushA)
 
     /** Power in watts = volts × amps. */
     val powerW: Double get() = voltage * currentA

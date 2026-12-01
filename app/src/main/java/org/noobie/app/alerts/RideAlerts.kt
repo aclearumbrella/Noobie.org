@@ -1,7 +1,9 @@
 package org.noobie.app.alerts
 
+import org.noobie.app.wheel.LoadModel
 import org.noobie.app.wheel.WheelData
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** Rider's voice, alert and trip choices. Saved on the phone by SettingsStore. */
@@ -28,6 +30,12 @@ data class AlertSettings(
     val safeSpeedVoice: Boolean = true,
     /** Show street map tiles under routes (needs internet). Off = offline route drawing only. */
     val streetMap: Boolean = true,
+    /**
+     * Preflight limit: a careful speed limit for the ride (and suggested tiltback), set before riding,
+     * fixed while moving (it can only go down), refreshed after a 10 s stop.
+     * Off = the live safe speed is shown and spoken as information only.
+     */
+    val preflightLimit: Boolean = true,
 )
 
 /**
@@ -37,8 +45,11 @@ data class AlertSettings(
  * Rules (most urgent first):
  *  - POWER: motor load at or above the power alarm: "Power 85", every 2 s while over.
  *    This is the most important alarm: high load is what leads to cut-outs.
- *  - SAFE SPEED: at or above the speed where load would reach the power alarm under a firm push:
- *    "Safe speed 25", every 5 s. (Model learned from riding; see LoadModel.)
+ *  - PREFLIGHT LIMIT (on by default): when the wheel model is ready, announce a careful limit
+ *    (safe speed under a HARD push, whole mph) as the suggested tiltback. While moving it stays fixed
+ *    and can only go DOWN (battery draining); after a 10 s stop it is refreshed. Riding at or above it:
+ *    "Safe limit 24. Going faster risks a cutout." once, then "Limit 24" every 5 s.
+ *  - Preflight off: same warning but against the live safe speed (firm push): "Safe speed 25".
  *  - Temperature at or above the alarm: "Temperature high, 141 degrees", every 60 s.
  *  - Connected / "Warning. Wheel connection lost" / "Wheel reconnected" on changes.
  *  - Speed at or above the alert: say the speed, at most every 3 seconds.
@@ -61,6 +72,20 @@ class RideAlerts {
     private var lastPowerAlertMs = Long.MIN_VALUE
     private var lastTempAlertMs = Long.MIN_VALUE
     private var lastSafeAlertMs = Long.MIN_VALUE
+    private var overLimit = false
+
+    /** The current preflight limit in whole mph (null = not set yet). Read by the screens. */
+    var tripLimitMph: Double? = null
+        private set
+    private var stoppedSinceMs = Long.MIN_VALUE
+    private var refreshedThisStop = false
+
+    /** Start over: the next reading sets a fresh preflight limit (call when a trip starts). */
+    fun resetPreflight() {
+        tripLimitMph = null
+        stoppedSinceMs = Long.MIN_VALUE
+        refreshedThisStop = false
+    }
 
     private var batteryStep = -1
     private var pendingStep = -1
@@ -112,16 +137,58 @@ class RideAlerts {
                 }
             }
 
-            // ---- Safe speed warning ----
-            val safeMph = d.safeSpeedKmh(if (s.powerAlarmPercent > 0) s.powerAlarmPercent else 80)
-                ?.let { it * MILES_PER_KM }
+            // ---- Preflight limit (careful, fixed while moving) ----
+            val alarmPct = if (s.powerAlarmPercent > 0) s.powerAlarmPercent else 80
+            val hardMph = d.safeSpeedKmh(alarmPct, LoadModel.HARD_PUSH_A)?.let { floor(it * MILES_PER_KM) }
+            if (s.preflightLimit && hardMph != null) {
+                val limit = tripLimitMph
+                when {
+                    limit == null -> {
+                        tripLimitMph = hardMph
+                        out += Message(
+                            "Preflight. Battery ${d.batteryPercent} percent. " +
+                                "Suggested tiltback ${hardMph.toInt()} miles per hour."
+                        )
+                    }
+                    mph < STOP_MPH -> {
+                        if (stoppedSinceMs == Long.MIN_VALUE) stoppedSinceMs = now
+                        if (!refreshedThisStop && now - stoppedSinceMs >= STOP_HOLD_MS) {
+                            refreshedThisStop = true
+                            if (hardMph != limit) {
+                                tripLimitMph = hardMph
+                                out += Message("Limit updated. Suggested tiltback ${hardMph.toInt()}.")
+                            }
+                        }
+                    }
+                    else -> {
+                        stoppedSinceMs = Long.MIN_VALUE
+                        refreshedThisStop = false
+                        if (hardMph < limit) {
+                            tripLimitMph = hardMph
+                            out += Message("Limit lowered to ${hardMph.toInt()}.")
+                        }
+                    }
+                }
+            }
+
+            // ---- Over the limit / safe speed warning ----
+            val safeMph = d.safeSpeedKmh(alarmPct)?.let { it * MILES_PER_KM }
+            val limitMph = if (s.preflightLimit) tripLimitMph else safeMph
             var safeWarnNow = false
-            if (s.safeSpeedVoice && !powerAlarmNow && safeMph != null && mph >= safeMph) {
+            if (s.safeSpeedVoice && !powerAlarmNow && limitMph != null && mph >= limitMph) {
                 safeWarnNow = true
                 if (lastSafeAlertMs == Long.MIN_VALUE || now - lastSafeAlertMs >= SAFE_REPEAT_MS) {
-                    out += Message("Safe speed ${safeMph.roundToInt()}", urgent = true)
+                    val n = limitMph.roundToInt()
+                    out += when {
+                        !s.preflightLimit -> Message("Safe speed $n", urgent = true)
+                        !overLimit -> Message("Safe limit $n. Going faster risks a cutout.", urgent = true)
+                        else -> Message("Limit $n", urgent = true)
+                    }
                     lastSafeAlertMs = now
                 }
+                overLimit = true
+            } else {
+                overLimit = false
             }
 
             // ---- Temperature alarm ----
@@ -184,7 +251,11 @@ class RideAlerts {
                 } else if (now - lastTimeReportMs >= s.reportEverySec * 1000L &&
                     mph >= MOVING_MPH && out.isEmpty()
                 ) {
-                    val safePart = if (s.safeSpeedVoice && safeMph != null) " Safe ${safeMph.roundToInt()}." else ""
+                    val safePart = if (s.safeSpeedVoice && limitMph != null) {
+                        (if (s.preflightLimit) " Limit " else " Safe ") + "${limitMph.roundToInt()}."
+                    } else {
+                        ""
+                    }
                     out += Message("Speed ${mph.roundToInt()}.$safePart Battery ${d.batteryPercent}")
                     lastTimeReportMs = now
                 }
@@ -208,6 +279,9 @@ class RideAlerts {
         const val POWER_REPEAT_MS = 2_000L
         const val TEMP_REPEAT_MS = 60_000L
         const val SAFE_REPEAT_MS = 5_000L
+        /** Below this you count as stopped (for refreshing the preflight limit). */
+        const val STOP_MPH = 0.6
+        const val STOP_HOLD_MS = 10_000L
         const val BATTERY_HOLD_MS = 10_000L
         const val PHONE_LOW = 15
         const val PHONE_RESET = 20

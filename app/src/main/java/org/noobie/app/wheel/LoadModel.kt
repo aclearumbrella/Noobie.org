@@ -103,10 +103,10 @@ class LoadModel(
         return 100.0 * (k * speedKmh + r * currentA) / v
     }
 
-    /** Speed (km/h) where load reaches alarmPct while pushing ASSUMED_PUSH_A amps. Null = still learning. */
-    fun safeSpeedKmh(restVoltage: Double, alarmPct: Int): Double? {
+    /** Speed (km/h) where load reaches alarmPct while pushing pushA amps. Null = still learning. */
+    fun safeSpeedKmh(restVoltage: Double, alarmPct: Int, pushA: Double = ASSUMED_PUSH_A): Double? {
         if (!ready || restVoltage <= 0 || alarmPct <= 0) return null
-        val a = ASSUMED_PUSH_A
+        val a = pushA
         val s = ((alarmPct / 100.0) * (restVoltage - sag * a) - r * a) / k
         return if (s > 0) s else 0.0
     }
@@ -114,6 +114,8 @@ class LoadModel(
     companion object {
         const val DEFAULT_SAG = 0.15
         const val ASSUMED_PUSH_A = 15.0
+        /** Hard push used for the preflight limit (ride 1 peaked at 22 A). */
+        const val HARD_PUSH_A = 20.0
         const val MIN_SPEED_KMH = 8.0
         const val MIN_SAMPLES = 50
         /** Forget old riding data slowly (about 5,000 samples, roughly 30 minutes). */

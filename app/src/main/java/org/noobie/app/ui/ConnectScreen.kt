@@ -300,6 +300,14 @@ private fun VoicePanel() {
             },
         )
         SwitchRow(
+            title = "Preflight limit",
+            subtitle = "Sets a careful limit for the ride and suggests it as your tiltback. " +
+                "Fixed while riding (only goes down), refreshed after a 10 s stop. " +
+                "Off = safe speed is information only. Noobie never changes the wheel's tiltback.",
+            checked = settings.preflightLimit,
+            onChange = { save(settings.copy(preflightLimit = it)) },
+        )
+        SwitchRow(
             title = "Safe speed voice",
             subtitle = "Says your safe speed in reports and warns when you ride above it",
             checked = settings.safeSpeedVoice,

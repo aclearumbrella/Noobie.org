@@ -67,6 +67,8 @@ fun RideScreen(
     onTripClick: () -> Unit = {},
     /** Safe speed in mph for a real wheel; null = not known yet (or pretend wheel). */
     safeMph: Double? = null,
+    /** Preflight limit in whole mph (shown instead of the live safe speed when set). */
+    limitMph: Double? = null,
 ) {
     Column(
         modifier = modifier
@@ -75,7 +77,7 @@ fun RideScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Header(linkText, linkOn, onLinkClick)
-        SpeedPanel(data, stale, safeMph)
+        SpeedPanel(data, stale, limitMph ?: safeMph, isLimit = limitMph != null)
         BatteryPanel(data)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Tile("TEMP", fmt(Units.celsiusToF(data.temperatureC), 0), "°F", Modifier.weight(1f))
@@ -149,7 +151,7 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit) {
 }
 
 @Composable
-private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?) {
+private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?, isLimit: Boolean = false) {
     val mph = Units.kmhToMph(data.speedKmh)
     val overAlarm = data.speedKmh >= data.alarmSpeedKmh
     // Safe speed (real wheel, model learned): the bar fills toward it; orange from 90 %.
@@ -191,9 +193,9 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?) {
                 text = buildAnnotatedString {
                     when {
                         safeMph != null -> {
-                            append("Safe speed ")
+                            append(if (isLimit) "Limit " else "Safe speed ")
                             withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
-                                append(fmt(safeMph, 1))
+                                append(fmt(safeMph, if (isLimit) 0 else 1))
                             }
                         }
                         data.isReal -> append("Safe speed: learning…")

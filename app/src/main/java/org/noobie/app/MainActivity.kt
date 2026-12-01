@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import org.noobie.app.alerts.RideAlerts
+import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.WheelLink
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 val link by WheelLink.status.collectAsState()
                 val settings by SettingsStore.settings.collectAsState()
                 val trip by TripRecorder.state.collectAsState()
+                val tripLimit by RideState.tripLimitMph.collectAsState()
 
                 // Location permission is asked the first time you start a trip with GPS route on.
                 // Whatever the answer, the trip starts (without a route if location is refused).
@@ -146,8 +148,14 @@ class MainActivity : ComponentActivity() {
                                     tripMiles = if (trip.recording) trip.summary.distanceKm * RideAlerts.MILES_PER_KM else null,
                                     onTripClick = { onTripClick() },
                                     safeMph = safeMph,
+                                    limitMph = if (usingRealWheel) tripLimit else null,
                                 )
-                                Tab.LIVE -> LiveDataScreen(data = shown, stale = stale, safeMph = safeMph)
+                                Tab.LIVE -> LiveDataScreen(
+                                    data = shown,
+                                    stale = stale,
+                                    safeMph = safeMph,
+                                    limitMph = if (usingRealWheel) tripLimit else null,
+                                )
                                 Tab.TRIPS -> TripsScreen()
                                 Tab.MAP -> MapScreen()
                                 Tab.WHEEL -> ConnectScreen()

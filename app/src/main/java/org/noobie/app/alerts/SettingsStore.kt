@@ -29,6 +29,7 @@ object SettingsStore {
             autoStartTrip = prefs.getBoolean(KEY_AUTO_TRIP, false),
             safeSpeedVoice = prefs.getBoolean(KEY_SAFE_VOICE, true),
             streetMap = prefs.getBoolean(KEY_STREET_MAP, true),
+            preflightLimit = prefs.getBoolean(KEY_PREFLIGHT, true),
         )
     }
 
@@ -46,6 +47,7 @@ object SettingsStore {
                 .putBoolean(KEY_AUTO_TRIP, newSettings.autoStartTrip)
                 .putBoolean(KEY_SAFE_VOICE, newSettings.safeSpeedVoice)
                 .putBoolean(KEY_STREET_MAP, newSettings.streetMap)
+                .putBoolean(KEY_PREFLIGHT, newSettings.preflightLimit)
                 .apply()
         }
     }
@@ -60,6 +62,7 @@ object SettingsStore {
     private const val KEY_AUTO_TRIP = "auto_start_trip"
     private const val KEY_SAFE_VOICE = "safe_speed_voice"
     private const val KEY_STREET_MAP = "street_map"
+    private const val KEY_PREFLIGHT = "preflight_limit"
 
     // ---------- Safe speed model, saved per wheel ----------
 
