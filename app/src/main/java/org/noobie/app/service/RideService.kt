@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import org.noobie.app.MainActivity
 import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.alerts.SettingsStore
@@ -77,7 +78,7 @@ class RideService : Service() {
             loop = scope.launch {
                 while (isActive) {
                     tick()
-                    delay(500)
+                    delay(500.milliseconds)
                 }
             }
         }
@@ -92,9 +93,7 @@ class RideService : Service() {
     private fun goForeground(): Boolean {
         var types = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val bluetoothOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                granted(Manifest.permission.BLUETOOTH_CONNECT)
-            if (bluetoothOk) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (hasBluetoothPermission()) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             if (LocationTracker.hasPermission(this)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             if (types == 0) return false
         }
@@ -102,8 +101,9 @@ class RideService : Service() {
         return true
     }
 
-    private fun granted(permission: String) =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    private fun hasBluetoothPermission() =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     // ---------------- Trips ----------------
 
@@ -283,6 +283,7 @@ class RideService : Service() {
             )
         }
 
+        @Suppress("unused")
         fun stop(context: Context) {
             context.stopService(Intent(context, RideService::class.java))
         }

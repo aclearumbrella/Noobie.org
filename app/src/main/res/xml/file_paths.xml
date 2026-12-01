@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folders the share sheet may send files from (see AndroidManifest provider). -->
+<paths>
+    <files-path name="trips" path="trips/" />
+    <cache-path name="exports" path="exports/" />
+</paths>

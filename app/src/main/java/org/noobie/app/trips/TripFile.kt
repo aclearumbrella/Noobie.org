@@ -1,0 +1,213 @@
+package org.noobie.app.trips
+
+import java.time.Instant
+import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * One saved second of a trip. Any value can be null (no GPS fix, no wheel connected).
+ * Stored in metric, like everything else inside Noobie.
+ */
+data class TripPoint(
+    val timeMs: Long,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val altM: Double? = null,
+    val gpsSpeedKmh: Double? = null,
+    val accuracyM: Double? = null,
+    val wheelSpeedKmh: Double? = null,
+    val batteryPct: Int? = null,
+    val voltage: Double? = null,
+    val currentA: Double? = null,
+    val loadPct: Int? = null,
+    val tempC: Double? = null,
+    val wheelTotalKm: Double? = null,
+) {
+    /** True when this point has a GPS position good enough to draw on a map. */
+    val goodFix: Boolean
+        get() = lat != null && lon != null && (accuracyM == null || accuracyM <= TripFile.MAX_ACCURACY_M)
+}
+
+/** What a finished (or in-progress) trip adds up to. */
+data class TripSummary(
+    val startMs: Long = 0,
+    val endMs: Long = 0,
+    val ridingSec: Long = 0,
+    /** Best distance: the wheel's odometer if connected, otherwise GPS. */
+    val distanceKm: Double = 0.0,
+    val gpsDistanceKm: Double = 0.0,
+    val wheelDistanceKm: Double = 0.0,
+    val topSpeedKmh: Double = 0.0,
+    val batteryStart: Int? = null,
+    val batteryEnd: Int? = null,
+    val maxLoad: Int? = null,
+    val maxTempC: Double? = null,
+    val points: Int = 0,
+    val routePoints: Int = 0,
+) {
+    val durationSec: Long get() = max(0L, (endMs - startMs) / 1000)
+    val avgRidingSpeedKmh: Double get() = if (ridingSec > 0) distanceKm / (ridingSec / 3600.0) else 0.0
+    val hasRoute: Boolean get() = routePoints >= 2
+}
+
+/**
+ * Adds up a trip one point at a time. Used live while recording and when reading a saved trip,
+ * so both always agree.
+ */
+class TripAccumulator {
+    private var first: TripPoint? = null
+    private var last: TripPoint? = null
+    private var lastFix: TripPoint? = null
+    private var firstWheelKm: Double? = null
+    private var lastWheelKm: Double? = null
+    private var gpsKm = 0.0
+    private var ridingMs = 0L
+    private var top = 0.0
+    private var batteryStart: Int? = null
+    private var batteryEnd: Int? = null
+    private var maxLoad: Int? = null
+    private var maxTemp: Double? = null
+    private var count = 0
+    private var routeCount = 0
+
+    /** Returns true if this point added a new spot to the route (for live map drawing). */
+    fun add(p: TripPoint): Boolean {
+        count++
+        if (first == null) first = p
+        val prev = last
+        last = p
+
+        // Riding time: seconds while moving faster than 3 km/h (gaps over 5 s don't count).
+        val speed = p.wheelSpeedKmh ?: p.gpsSpeedKmh ?: 0.0
+        if (prev != null) {
+            val dt = min(p.timeMs - prev.timeMs, 5_000L)
+            if (dt > 0 && speed > TripFile.MOVING_KMH) ridingMs += dt
+        }
+        top = max(top, speed)
+
+        p.wheelTotalKm?.let {
+            if (firstWheelKm == null) firstWheelKm = it
+            lastWheelKm = it
+        }
+        p.batteryPct?.let {
+            if (batteryStart == null) batteryStart = it
+            batteryEnd = it
+        }
+        p.loadPct?.let { maxLoad = max(maxLoad ?: it, it) }
+        p.tempC?.let { maxTemp = max(maxTemp ?: it, it) }
+
+        // GPS distance with a jitter filter: only count moves of 5 m or more.
+        if (!p.goodFix) return false
+        val fix = lastFix
+        if (fix == null) {
+            lastFix = p
+            routeCount++
+            return true
+        }
+        val km = TripFile.haversineKm(fix.lat!!, fix.lon!!, p.lat!!, p.lon!!)
+        if (km * 1000 >= TripFile.MIN_MOVE_M) {
+            gpsKm += km
+            lastFix = p
+            routeCount++
+            return true
+        }
+        return false
+    }
+
+    fun summary(): TripSummary {
+        val wheelKm = max(0.0, (lastWheelKm ?: 0.0) - (firstWheelKm ?: 0.0))
+        return TripSummary(
+            startMs = first?.timeMs ?: 0,
+            endMs = last?.timeMs ?: 0,
+            ridingSec = ridingMs / 1000,
+            distanceKm = if (wheelKm > 0.0) wheelKm else gpsKm,
+            gpsDistanceKm = gpsKm,
+            wheelDistanceKm = wheelKm,
+            topSpeedKmh = top,
+            batteryStart = batteryStart,
+            batteryEnd = batteryEnd,
+            maxLoad = maxLoad,
+            maxTempC = maxTemp,
+            points = count,
+            routePoints = routeCount,
+        )
+    }
+}
+
+/**
+ * The trip file format: one CSV file per trip, one row per second.
+ * CSV opens in any spreadsheet, so it is also the CSV export.
+ */
+object TripFile {
+    const val HEADER =
+        "time_ms,lat,lon,alt_m,gps_speed_kmh,gps_accuracy_m,wheel_speed_kmh," +
+            "battery_pct,voltage_v,current_a,load_pct,temp_c,wheel_total_km"
+
+    const val MAX_ACCURACY_M = 30.0
+    const val MIN_MOVE_M = 5.0
+    const val MOVING_KMH = 3.0
+
+    fun row(p: TripPoint): String = listOf(
+        p.timeMs.toString(),
+        f(p.lat, 6), f(p.lon, 6), f(p.altM, 1), f(p.gpsSpeedKmh, 2), f(p.accuracyM, 1),
+        f(p.wheelSpeedKmh, 2), p.batteryPct?.toString() ?: "", f(p.voltage, 2), f(p.currentA, 2),
+        p.loadPct?.toString() ?: "", f(p.tempC, 2), f(p.wheelTotalKm, 3),
+    ).joinToString(",")
+
+    fun parse(lines: List<String>): List<TripPoint> =
+        lines.asSequence()
+            .filter { it.isNotBlank() && !it.startsWith("time_ms") }
+            .mapNotNull { line ->
+                val c = line.split(",")
+                if (c.size < 13) return@mapNotNull null
+                val time = c[0].toLongOrNull() ?: return@mapNotNull null
+                TripPoint(
+                    timeMs = time,
+                    lat = c[1].toDoubleOrNull(), lon = c[2].toDoubleOrNull(), altM = c[3].toDoubleOrNull(),
+                    gpsSpeedKmh = c[4].toDoubleOrNull(), accuracyM = c[5].toDoubleOrNull(),
+                    wheelSpeedKmh = c[6].toDoubleOrNull(), batteryPct = c[7].toIntOrNull(),
+                    voltage = c[8].toDoubleOrNull(), currentA = c[9].toDoubleOrNull(),
+                    loadPct = c[10].toIntOrNull(), tempC = c[11].toDoubleOrNull(),
+                    wheelTotalKm = c[12].toDoubleOrNull(),
+                )
+            }
+            .toList()
+
+    fun summarize(points: List<TripPoint>): TripSummary =
+        TripAccumulator().apply { points.forEach { add(it) } }.summary()
+
+    /** GPX 1.1 track, for importing into Strava, Google Earth, OsmAnd, etc. */
+    fun toGpx(points: List<TripPoint>, name: String): String {
+        val sb = StringBuilder()
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        sb.append("<gpx version=\"1.1\" creator=\"Noobie.org\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        sb.append("  <trk><name>").append(escape(name)).append("</name><trkseg>\n")
+        points.filter { it.goodFix }.forEach { p ->
+            sb.append("    <trkpt lat=\"").append(f(p.lat, 6)).append("\" lon=\"").append(f(p.lon, 6)).append("\">")
+            p.altM?.let { sb.append("<ele>").append(f(it, 1)).append("</ele>") }
+            sb.append("<time>").append(Instant.ofEpochMilli(p.timeMs)).append("</time></trkpt>\n")
+        }
+        sb.append("  </trkseg></trk>\n</gpx>\n")
+        return sb.toString()
+    }
+
+    /** Distance between two GPS points in km (great-circle). */
+    fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0088
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * asin(sqrt(min(1.0, a)))
+    }
+
+    private fun f(v: Double?, decimals: Int): String =
+        v?.let { String.format(Locale.US, "%.${decimals}f", it) } ?: ""
+
+    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
