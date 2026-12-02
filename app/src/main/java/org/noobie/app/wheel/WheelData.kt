@@ -31,6 +31,11 @@ data class WheelData(
     /** Battery % from the voltage right now; drops under load ("voltage sag"). -1 = unknown. */
     val batteryUnderLoadPercent: Int = -1,
     val voltage: Double = 0.0,
+    /**
+     * false = this wheel doesn't send its real pack voltage (older Begode boards send a 67 V-scale
+     * number), so the screens show "—" instead of a wrong voltage. Battery % is still right.
+     */
+    val voltageKnown: Boolean = true,
     val currentA: Double = 0.0,
     val charging: Boolean = false,
 
@@ -47,6 +52,8 @@ data class WheelData(
     val wheelSeconds: Int = 0,
 
     // Identity
+    /** "KingSong", "Begode", "Veteran", "Inmotion"; empty until known. */
+    val brand: String = "",
     val model: String = "",
     val firmware: String = "",
     /** Pack voltage class used for battery %, e.g. 84 for a 20-cell wheel. 0 = unknown. */

@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noobie.app.alerts.AlertSettings
@@ -147,8 +151,8 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Safety: Noobie never changes a wheel setting. It only listens, " +
-                        "plus one allow-listed name request for KingSong wheels.",
+                    "Safety: Noobie never changes a wheel setting. It only listens, plus a few " +
+                        "allow-listed questions (KingSong: its name; Inmotion: model and live data).",
                     color = TextMuted,
                     fontSize = 12.sp,
                 )
@@ -209,7 +213,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
                 }
                 if (showDiagnostics) {
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
                         clipboard?.setPrimaryClip(ClipData.newPlainText("Noobie raw log", WheelLink.logAsText()))
@@ -363,7 +367,7 @@ private fun VoicePanel() {
         Text("Speed and battery every", color = TextMain, fontSize = 16.sp)
         Text("Only while riding", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(30 to "30 s", 60 to "1 min", 120 to "2 min", 0 to "Off").forEach { (seconds, label) ->
                 if (settings.reportEverySec == seconds) {
                     Button(
@@ -383,7 +387,7 @@ private fun VoicePanel() {
         Text("Full status report every", color = TextMain, fontSize = 16.sp)
         Text("Distance, speed, wheel and phone battery", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val u = Units.distanceUnit(m)
             listOf(0.5 to "½ $u", 1.0 to "1 $u", 2.0 to "2 $u", 0.0 to "Off").forEach { (step, label) ->
                 val selected = settings.reportEveryDistance == step
@@ -421,25 +425,27 @@ private fun StepperRow(
     onMinus: () -> Unit,
     onPlus: () -> Unit,
 ) {
-    Row(
+    // Text on top, buttons underneath: stays readable on narrow phones and with large system fonts.
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextMain, fontSize = 16.sp)
-            Text(subtitle, color = TextMuted, fontSize = 12.sp)
+        Text(title, color = TextMain, fontSize = 16.sp)
+        Text(subtitle, color = TextMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onMinus) { Text("−", color = TextMain, fontSize = 18.sp) }
+            Text(
+                value,
+                color = Warning,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 88.dp).padding(horizontal = 8.dp),
+            )
+            OutlinedButton(onClick = onPlus) { Text("+", color = TextMain, fontSize = 18.sp) }
         }
-        OutlinedButton(onClick = onMinus) { Text("−", color = TextMain, fontSize = 18.sp) }
-        Text(
-            value,
-            color = Warning,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        OutlinedButton(onClick = onPlus) { Text("+", color = TextMain, fontSize = 18.sp) }
     }
 }
 
@@ -480,7 +486,7 @@ private fun DisplayPanel() {
         Text("Units", color = TextMain, fontSize = 16.sp)
         Text("Your alarm settings keep their real value when you switch (15 mph becomes 24 km/h)", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "US · mph, °F", true to "Metric · km/h, °C").forEach { (metric, label) ->
                 if (settings.metric == metric) {
                     Button(

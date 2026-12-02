@@ -2,7 +2,6 @@ package org.noobie.app.wheel
 
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Turns raw KingSong packets into WheelData.
@@ -22,22 +21,19 @@ import kotlin.math.min
  */
 class KingSongDecoder(
     bluetoothName: String = "",
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    clock: () -> Long = { System.currentTimeMillis() },
     /** Learns this wheel's load behaviour for Safe speed. Start from a saved or default model. */
-    val model: LoadModel = LoadModel(),
-) {
-    var data = WheelData(wheelName = bluetoothName, connected = true, isReal = true)
+    override val model: LoadModel = LoadModel(),
+) : WheelDecoder {
+    override val brand = "KingSong"
+
+    override var data = WheelData(wheelName = bluetoothName, connected = true, isReal = true, brand = "KingSong")
         private set
 
-    private var lastLiveMs = 0L
-    private var haveLastLive = false
-    private var movingSeconds = 0.0
-    private var movingKm = 0.0
-    private var steadyBattery = -1
-    private var steadyVoltage = -1.0
+    private val tracker = LiveTracker(clock, model)
 
     /** Decode one packet. Returns true if it was a KingSong packet we understand. */
-    fun decode(p: ByteArray): Boolean {
+    override fun decode(p: ByteArray): Boolean {
         if (p.size < 20) return false
         if (p[0] != 0xAA.toByte() || p[1] != 0x55.toByte()) return false
         when (u8(p, 16)) {
@@ -54,53 +50,18 @@ class KingSongDecoder(
     // ---------- packet types ----------
 
     private fun live(p: ByteArray) {
-        val now = clock()
         val voltage = int2R(p, 2) / 100.0
         val speed = abs(int2R(p, 4)) / 100.0
         val totalKm = int4R(p, 6) / 1000.0
         val current = ((p[10].toInt() and 0xFF) or (p[11].toInt() shl 8)) / 100.0
         val tempC = int2R(p, 12) / 100.0
 
-        // Our own moving average (only counts time when moving faster than 1 km/h).
-        if (haveLastLive) {
-            val dt = min((now - lastLiveMs) / 1000.0, 2.0)
-            if (speed > 1.0 && dt > 0) {
-                movingSeconds += dt
-                movingKm += speed * dt / 3600.0
-            }
-        }
-        lastLiveMs = now
-        haveLastLive = true
-
         val (voltClass, guessed) = voltageClass(voltage)
         val livePct = batteryPercent(voltage, voltClass)
-        // Voltage sags under load, which makes battery % dip while accelerating.
-        // Only trust it when current is low (stopped, coasting); otherwise keep the last steady value.
-        if (steadyBattery < 0 || abs(current) < STEADY_CURRENT_A) {
-            steadyBattery = livePct
-            steadyVoltage = voltage
-        }
-        model.update(speed, current, voltage, data.loadPercent)
-        data = data.copy(
-            voltage = voltage,
-            speedKmh = speed,
-            totalKm = totalKm,
-            currentA = current,
-            temperatureC = tempC,
-            topSpeedKmh = max(data.topSpeedKmh, speed),
-            avgSpeedKmh = if (movingSeconds > 0) movingKm / (movingSeconds / 3600.0) else 0.0,
-            batteryPercent = steadyBattery,
-            batteryUnderLoadPercent = livePct,
-            modelReady = model.ready,
-            loadK = model.k,
-            loadR = model.r,
-            sagVPerA = model.sag,
-            modelSamples = model.samples,
-            restVoltage = steadyVoltage,
-            voltageClass = voltClass,
-            batteryGuessed = guessed,
-            updatedAtMs = now,
-        )
+        data = tracker.apply(
+            data, voltage = voltage, speedKmh = speed, currentA = current, temperatureC = tempC,
+            batteryPercent = livePct, loadPercent = data.loadPercent, totalKm = totalKm,
+        ).copy(voltageClass = voltClass, batteryGuessed = guessed)
     }
 
     private fun distanceAndFan(p: ByteArray) {
@@ -154,7 +115,7 @@ class KingSongDecoder(
 
     companion object {
         /** Battery % is only updated when the current is below this (amps). */
-        const val STEADY_CURRENT_A = 2.0
+        const val STEADY_CURRENT_A = LiveTracker.STEADY_CURRENT_A
 
         /** Linear battery %, same ranges WheelLog uses by default. */
         fun batteryPercent(voltage: Double, voltClass: Int): Int {

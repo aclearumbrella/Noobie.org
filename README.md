@@ -23,7 +23,7 @@ Big, easy-to-read numbers, voice alerts you can hear with the phone in your pock
 
 ## Safety rule
 
-**Noobie never changes a setting on your wheel.** It only listens. The one message it sends is an allow-listed request asking the wheel for its name, which newer KingSong wheels need before they start sending data.
+**Noobie never changes a setting on your wheel.** It only listens, plus a few allow-listed questions that some wheels need before they send data: KingSong is asked for its name, and Inmotion V9/V11–V14 are asked for their model, firmware, live data and total distance. Every outgoing message is checked against that list in code before it is sent; anything else is blocked. Begode and Veteran wheels are sent nothing at all.
 
 Noobie is a test build. **Keep your wheel's own alarms and tiltback turned on**, and don't rely on Noobie's alarms or speed estimates yet.
 
@@ -32,9 +32,13 @@ Noobie is a test build. **Keep your wheel's own alarms and tiltback turned on**,
 | Wheel | Status |
 |---|---|
 | KingSong S18 Pro+ (firmware 2.26) | Tested on real rides |
-| Other KingSong wheels | Likely to work, not yet checked |
-| Inmotion V9 | Planned, not supported yet |
-| Other brands | Not yet |
+| Other KingSong wheels (67 V to 176 V) | Supported, not yet tested on a real wheel |
+| Begode / Gotway / ExtremeBull | Supported, not yet tested on a real wheel |
+| Veteran / Leaperkim (Sherman, Abrams, Patton, Lynx, Oryx…) and Nosfet | Supported, not yet tested on a real wheel |
+| Inmotion V9, V11, V11Y, V12, V12S, V13, V14 | Supported, not yet tested on a real wheel |
+| Older Inmotion (V5, V8, V10), Ninebot | Not yet |
+
+"Supported, not yet tested" means the decoder reads WheelLog's recorded packets from those wheels correctly in Noobie's unit tests, but nobody has ridden one with Noobie yet. Some older Begode boards don't send load (PWM) or their real pack voltage; on those, the power alarm and Safe speed can't work, and the app says so.
 
 If you ride a wheel that isn't listed, feedback and connection logs (Wheel tab → Diagnostics) help a lot.
 

@@ -46,7 +46,9 @@ fun LiveDataScreen(
             // 31 mph. EUC World shows the same number as "Speed Limit", so it is the wheel's own value;
             // why it is low at rest is not confirmed yet.
             "Wheel limit value (unconfirmed)" to if (d.wheelSpeedLimitKmh > 0) speedText(d.wheelSpeedLimitKmh, m) else "—",
-            "Load (power used)" to if (d.loadPercent >= 0) "${d.loadPercent} %" else "—",
+            // Some wheels (older Begode boards, the oldest Shermans) don't report load: say so plainly,
+            // because the power alarm and Safe speed can't work without it.
+            "Load (power used)" to if (d.loadPercent >= 0) "${d.loadPercent} %" else if (d.isReal) "not sent by this wheel" else "—",
             "Safety margin" to if (d.loadPercent >= 0) "${100 - d.loadPercent} %" else "—",
             "Preflight limit (suggested tiltback)" to (limitKmh?.let {
                 // The other unit is rounded DOWN, so a tiltback set in that unit is never above the limit.
@@ -66,7 +68,7 @@ fun LiveDataScreen(
         "BATTERY" to listOf(
             "Battery" to "${d.batteryPercent} %" + if (d.batteryGuessed) " (guessed)" else "",
             "Battery under load" to if (d.batteryUnderLoadPercent >= 0) "${d.batteryUnderLoadPercent} %" else "—",
-            "Voltage" to "${fmt(d.voltage, 2)} V",
+            "Voltage" to if (d.voltageKnown) "${fmt(d.voltage, 2)} V" else "not sent by this wheel",
             "Current" to "${fmt(d.currentA, 2)} A",
             "Power" to "${fmt(d.powerW, 0)} W",
             "Charging" to if (d.charging) "Yes" else "No",
@@ -83,6 +85,7 @@ fun LiveDataScreen(
         ),
         "WHEEL" to listOf(
             "Name" to d.wheelName.ifEmpty { "—" },
+            "Brand" to d.brand.ifEmpty { "—" },
             "Model" to d.model.ifEmpty { "—" },
             "Firmware" to d.firmware.ifEmpty { "—" },
             "Battery pack" to if (d.voltageClass > 0) "${d.voltageClass} V" else "—",

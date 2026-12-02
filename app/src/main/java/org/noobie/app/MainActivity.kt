@@ -159,6 +159,8 @@ class MainActivity : ComponentActivity() {
                                             limitKmh = if (usingRealWheel) tripLimit else null,
                                             onLockClick = { locked = true },
                                             noWheel = noWheel,
+                                            unsupported = link.state == LinkState.CONNECTED && !link.supported,
+                                            waitingForData = link.state == LinkState.CONNECTED && link.supported && real == null,
                                         )
                                         Tab.LIVE -> LiveDataScreen(
                                             data = shown,

@@ -21,9 +21,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.noobie.app.alerts.SettingsStore
-import org.noobie.app.wheel.KingSongDecoder
+import org.noobie.app.wheel.Decoders
 import org.noobie.app.wheel.LoadModel
 import org.noobie.app.wheel.WheelData
+import org.noobie.app.wheel.WheelDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,11 +36,11 @@ import java.util.UUID
  * SAFETY RULE: Noobie never changes a wheel setting.
  * It writes only two things:
  *  1. the phone-side "notify me" switch (CCCD) on the wheel's data channel, and
- *  2. allow-listed information requests (see KingSongRequests), sent through
+ *  2. allow-listed information requests (see ReadOnlyRequests), sent through
  *     sendInfoRequest(), which blocks anything not on the list.
  *
- * Phase 2: scan, connect, reconnect after a drop, and log the raw bytes.
- * Phase 3: KingSong packets are decoded into WheelData (see KingSongDecoder).
+ * Brands: the decoder is picked from the data channel and the wheel's name (see Decoders):
+ * KingSong, Begode/Gotway, Veteran/Leaperkim, Inmotion V9/V11–V14.
  */
 @SuppressLint("MissingPermission") // permissions are checked before scan/connect (see BlePermissions)
 object WheelLink {
@@ -50,6 +51,8 @@ object WheelLink {
         val state: LinkState = LinkState.DISCONNECTED,
         val deviceName: String = "",
         val detail: String = "",
+        /** false = connected, but Noobie can't read this wheel's data yet (only KingSong so far). */
+        val supported: Boolean = true,
     )
 
     data class FoundDevice(
@@ -74,12 +77,15 @@ object WheelLink {
     )
     private val WHEEL_NAME_HINTS = listOf(
         "KS", "KINGSONG", "INMOTION", "V5", "V8", "V9", "V10", "V11", "V12", "V13", "V14",
-        "GOTWAY", "BEGODE", "VETERAN", "LK",
+        "GOTWAY", "BEGODE", "EXTREMEBULL", "VETERAN", "LEAPERKIM", "LK", "SHERMAN", "PATTON", "LYNX",
+        "ORYX", "ABRAMS", "NOSFET", "ROCKW",
     )
 
     private const val SCAN_MILLIS = 15_000L
     private const val RECONNECT_MILLIS = 3_000L
     private const val MAX_LOG_LINES = 300
+    private const val POLL_MILLIS = 100L
+    private val NORDIC_UART_WRITE: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
 
     // ---- State the screens watch ----
     private val _devices = MutableStateFlow<List<FoundDevice>>(emptyList())
@@ -103,7 +109,7 @@ object WheelLink {
     /** Decoded numbers from the real wheel; null until the first packet is understood. */
     private val _wheelData = MutableStateFlow<WheelData?>(null)
     val wheelData: StateFlow<WheelData?> = _wheelData.asStateFlow()
-    private var decoder: KingSongDecoder? = null
+    private var decoder: WheelDecoder? = null
 
     // ---- Internals ----
     private lateinit var appContext: Context
@@ -121,6 +127,18 @@ object WheelLink {
     private var subscribed = false
     private var nameRetryUsed = false
     private var dataChannel: BluetoothGattCharacteristic? = null
+    /** Where questions are written: the data channel itself (KingSong) or a separate one (Inmotion). */
+    private var writeChannel: BluetoothGattCharacteristic? = null
+    private var sentCount = 0
+
+    /** Wheels that only send data when asked (Inmotion): ask about 10 times a second if the decoder wants. */
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            val g = gatt ?: return
+            decoder?.nextRequest(System.currentTimeMillis())?.let { sendInfoRequest(g, it, "data request") }
+            handler.postDelayed(this, POLL_MILLIS)
+        }
+    }
 
     /** If no data arrives 3 s after subscribing, ask for the name once more. */
     private val noDataCheck = Runnable {
@@ -212,16 +230,7 @@ object WheelLink {
         targetName = device.name
         userWantsConnection = true
         _wheelData.value = null
-        decoder = if (device.name.uppercase(Locale.US).startsWith("KS")) {
-            // Safe speed: start from what was learned on earlier rides with this wheel,
-            // or from Sean's S18 ride for an S18, or learn from scratch.
-            val model = SettingsStore.loadModel(device.name)
-                ?: if (device.name.uppercase(Locale.US).contains("S18")) LoadModel.kingSongS18Prior() else LoadModel()
-            KingSongDecoder(device.name, model = model)
-        } else {
-            null
-        }
-        if (decoder == null) addLog("No decoder for this wheel yet (KingSong only in Phase 3). Raw data only.")
+        decoder = null // picked once the wheel's data channel is found (see subscribe)
         addLog("Connecting to ${device.name} (${device.address})")
         openGatt(reconnecting = false)
     }
@@ -235,6 +244,8 @@ object WheelLink {
 
     private fun disconnectQuietly() {
         handler.removeCallbacks(reconnectRunnable)
+        handler.removeCallbacks(pollRunnable)
+        handler.removeCallbacks(noDataCheck)
         gatt?.let {
             it.disconnect()
             it.close()
@@ -252,7 +263,10 @@ object WheelLink {
         subscribed = false
         nameRetryUsed = false
         dataChannel = null
+        writeChannel = null
+        sentCount = 0
         handler.removeCallbacks(noDataCheck)
+        handler.removeCallbacks(pollRunnable)
         _status.value = LinkStatus(
             state = if (reconnecting) LinkState.RECONNECTING else LinkState.CONNECTING,
             deviceName = targetName,
@@ -274,6 +288,7 @@ object WheelLink {
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     handler.removeCallbacks(noDataCheck)
+                    handler.removeCallbacks(pollRunnable)
                     g.close()
                     if (gatt === g) gatt = null
                     if (userWantsConnection) {
@@ -318,6 +333,9 @@ object WheelLink {
                 handler.postDelayed({ requestName(g) }, 200)
                 handler.postDelayed(noDataCheck, 3_000)
             }
+            // Inmotion wheels only answer questions: start asking (read-only requests).
+            handler.removeCallbacks(pollRunnable)
+            handler.postDelayed(pollRunnable, 300)
         }
 
         // Android 13+
@@ -348,6 +366,29 @@ object WheelLink {
             g.getService(serviceId)?.getCharacteristic(charId)
         }
         dataChannel = channel
+        if (channel != null) {
+            val kind = when {
+                channel.uuid == uuid16("ffe1") -> Decoders.Channel.FFE1
+                channel.service.uuid == KNOWN_DATA_CHANNELS[1].first -> Decoders.Channel.NORDIC_UART
+                else -> Decoders.Channel.OTHER
+            }
+            writeChannel = if (kind == Decoders.Channel.NORDIC_UART) {
+                channel.service.getCharacteristic(NORDIC_UART_WRITE)
+            } else {
+                channel
+            }
+            if (decoder == null) {
+                // Safe speed: start from what was learned on earlier rides with this wheel,
+                // or from Sean's S18 ride for an S18, or learn from scratch.
+                val model = SettingsStore.loadModel(targetName)
+                    ?: if (targetName.uppercase(Locale.US).contains("S18")) LoadModel.kingSongS18Prior() else LoadModel()
+                decoder = Decoders.create(kind, targetName, model)
+                addLog(
+                    if (decoder != null) "Reading this wheel as: ${decoder?.brand?.ifEmpty { "Begode or Veteran (detecting…)" }}"
+                    else "Noobie can't read this wheel's data yet. Raw data only."
+                )
+            }
+        }
         if (channel == null) {
             addLog("No known wheel data channel found. This may not be a supported wheel.")
             _status.value = LinkStatus(LinkState.CONNECTED, targetName, "Connected, but no wheel data channel")
@@ -361,7 +402,15 @@ object WheelLink {
         }
         val ok = enableNotify(g, cccd)
         addLog("Listening on ${shortUuid(channel.uuid)}: ${if (ok) "OK" else "FAILED"}")
-        _status.value = LinkStatus(LinkState.CONNECTED, targetName, "Listening for data")
+        _status.value = if (decoder != null) {
+            LinkStatus(LinkState.CONNECTED, targetName, "Listening for data")
+        } else {
+            LinkStatus(
+                LinkState.CONNECTED, targetName,
+                "Connected, but Noobie can't read this wheel yet",
+                supported = false,
+            )
+        }
     }
 
     private fun isKingSong(): Boolean =
@@ -376,13 +425,15 @@ object WheelLink {
      * Blocks anything that is not an exact allow-listed information request.
      */
     private fun sendInfoRequest(g: BluetoothGatt, bytes: ByteArray, what: String) {
-        val channel = dataChannel ?: return
-        if (!KingSongRequests.isAllowed(bytes)) {
+        val channel = writeChannel ?: return
+        if (!ReadOnlyRequests.isAllowed(bytes)) {
             addLog("BLOCKED (not on the allow-list): ${toHex(bytes)}")
             return
         }
         val ok = writeNoResponse(g, channel, bytes)
-        addLog("Sent $what ${toHex(bytes)}: ${if (ok) "OK" else "FAILED"}")
+        sentCount++
+        // Log the first few, then only failures, so regular data requests don't flood the log.
+        if (sentCount <= 10 || !ok) addLog("Sent $what ${toHex(bytes)}: ${if (ok) "OK" else "FAILED"}")
     }
 
     @Suppress("DEPRECATION")
@@ -412,11 +463,15 @@ object WheelLink {
     private fun onData(value: ByteArray) {
         _packetCount.value = _packetCount.value + 1
         decoder?.let { if (it.decode(value)) _wheelData.value = it.data }
-        // KingSong packets start AA 55; byte 16 says what kind of packet it is (A9 = live data).
-        val kind = if (value.size >= 17 && value[0] == 0xAA.toByte() && value[1] == 0x55.toByte()) {
-            String.format(Locale.US, "KS-%02X", value[16])
-        } else {
-            "----"
+        // A short label so the log is easier to read.
+        val kind = when {
+            value.size >= 17 && value[0] == 0xAA.toByte() && value[1] == 0x55.toByte() ->
+                String.format(Locale.US, "KS-%02X", value[16])
+            value.size >= 2 && value[0] == 0x55.toByte() && value[1] == 0xAA.toByte() -> "BEGODE"
+            value.size >= 3 && value[0] == 0xDC.toByte() && value[1] == 0x5A.toByte() -> "VETERAN"
+            value.size >= 5 && value[0] == 0xAA.toByte() && value[1] == 0xAA.toByte() ->
+                String.format(Locale.US, "INM-%02X", value[4].toInt() and 0x7F)
+            else -> "----"
         }
         addLog("${value.size}B $kind ${toHex(value)}")
     }

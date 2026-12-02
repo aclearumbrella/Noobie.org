@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -24,13 +28,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noobie.app.ui.theme.Accent
@@ -73,51 +80,76 @@ fun RideScreen(
     onLockClick: () -> Unit = {},
     /** True when no wheel is connected (or it hasn't sent anything yet): show that instead of numbers. */
     noWheel: Boolean = false,
+    /** Connected, but this brand isn't supported yet (e.g. Inmotion). */
+    unsupported: Boolean = false,
+    /** Connected to a supported wheel, but no numbers have arrived yet. */
+    waitingForData: Boolean = false,
 ) {
     val m = LocalMetric.current
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Header(linkText, linkOn, onLinkClick, onLockClick)
-        if (noWheel) {
-            NoWheelPanel(linkText, onLinkClick)
-        } else {
-            SpeedPanel(data, stale, limitKmh ?: safeKmh, isLimit = limitKmh != null, metric = m)
-            BatteryPanel(data)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile("TEMP", fmt(Units.temp(data.temperatureC, m), 0), Units.tempUnit(m), Modifier.weight(1f))
-                Tile("LOAD", if (data.loadPercent >= 0) "${data.loadPercent}" else "—", "%", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile("POWER", fmt(data.powerW, 0), "W", Modifier.weight(1f))
-                Tile("TRIP", fmt(Units.distance(tripKm ?: data.tripKm, m), 2), Units.distanceUnit(m), Modifier.weight(1f))
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = onTripClick,
+    // Fit any phone: big numbers shrink on shorter screens (or with a large system font, e.g. Samsung's
+    // default), and if it still doesn't fit, the middle scrolls. Start trip always stays on screen.
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val fit = (maxHeight.value / FULL_LAYOUT_HEIGHT_DP).coerceIn(0.6f, 1f)
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = if (tripRecording) {
-                ButtonDefaults.buttonColors(containerColor = Warning, contentColor = OnAccent)
-            } else {
-                ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
-            },
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp * fit),
         ) {
-            Text(
-                if (tripRecording) "Stop trip · $tripStatus" else "Start trip",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Header(linkText, linkOn, onLinkClick, onLockClick)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp * fit),
+            ) {
+                if (noWheel) {
+                    NoWheelPanel(linkText, onLinkClick, unsupported, waitingForData)
+                } else {
+                    SpeedPanel(data, stale, limitKmh ?: safeKmh, isLimit = limitKmh != null, metric = m, fit = fit)
+                    BatteryPanel(data, fit)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Tile("TEMP", fmt(Units.temp(data.temperatureC, m), 0), Units.tempUnit(m), fit, Modifier.weight(1f))
+                        Tile("LOAD", if (data.loadPercent >= 0) "${data.loadPercent}" else "—", "%", fit, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Tile("POWER", fmt(data.powerW, 0), "W", fit, Modifier.weight(1f))
+                        Tile("TRIP", fmt(Units.distance(tripKm ?: data.tripKm, m), 2), Units.distanceUnit(m), fit, Modifier.weight(1f))
+                    }
+                }
+            }
+            Button(
+                onClick = onTripClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = if (tripRecording) {
+                    ButtonDefaults.buttonColors(containerColor = Warning, contentColor = OnAccent)
+                } else {
+                    ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
+                },
+            ) {
+                Text(
+                    if (tripRecording) "Stop trip · $tripStatus" else "Start trip",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
         }
-        Spacer(Modifier.height(4.dp))
     }
 }
+
+/** Screen height (dp) the full-size Ride layout needs; shorter screens scale the big numbers down. */
+private const val FULL_LAYOUT_HEIGHT_DP = 740f
+
+/**
+ * Size for the big ride numbers. They follow the screen size, not the phone's font-size setting
+ * (they are already huge, and a large system font would push the panels off the screen).
+ */
+@Composable
+private fun bigNumber(sp: Float, fit: Float): TextUnit = (sp * fit / LocalDensity.current.fontScale).sp
 
 @Composable
 private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit, onLockClick: () -> Unit) {
@@ -154,6 +186,7 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit, o
         Row(
             modifier = Modifier
                 .heightIn(min = 44.dp)
+                .widthIn(max = 200.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Card)
                 .border(1.dp, Border, RoundedCornerShape(50))
@@ -168,13 +201,26 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit, o
                     .background(if (linkOn) Accent else TextMuted)
             )
             Spacer(Modifier.width(8.dp))
-            Text(text = linkText, color = TextMain, fontSize = 13.sp)
+            Text(
+                text = linkText,
+                color = TextMain,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
-private fun SpeedPanel(data: WheelData, stale: Boolean, safeKmh: Double?, isLimit: Boolean = false, metric: Boolean = false) {
+private fun SpeedPanel(
+    data: WheelData,
+    stale: Boolean,
+    safeKmh: Double?,
+    isLimit: Boolean = false,
+    metric: Boolean = false,
+    fit: Float = 1f,
+) {
     val overAlarm = data.speedKmh >= data.alarmSpeedKmh - 1e-6
     // Safe speed (real wheel, model learned): the bar fills toward it; orange from 90 %.
     val nearSafe = safeKmh != null && safeKmh > 0 && data.speedKmh >= safeKmh * 0.9
@@ -197,7 +243,7 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeKmh: Double?, isLimi
         }
         Text(
             text = fmt(Units.speed(data.speedKmh, metric), 1),
-            style = NumberStyle.copy(fontSize = 110.sp, lineHeight = 110.sp),
+            style = NumberStyle.copy(fontSize = bigNumber(110f, fit), lineHeight = bigNumber(110f, fit)),
             color = speedColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
@@ -237,7 +283,7 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeKmh: Double?, isLimi
 }
 
 @Composable
-private fun BatteryPanel(data: WheelData) {
+private fun BatteryPanel(data: WheelData, fit: Float = 1f) {
     val batteryColor = when {
         data.batteryPercent < 20 -> Critical
         data.batteryPercent < 35 -> Warning
@@ -247,14 +293,14 @@ private fun BatteryPanel(data: WheelData) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Label("BATTERY")
-                ValueWithUnit("${data.batteryPercent}", "%", 56.sp)
+                ValueWithUnit("${data.batteryPercent}", "%", bigNumber(56f, fit))
                 Spacer(Modifier.height(8.dp))
                 Bar(data.batteryPercent / 100f, batteryColor, 8.dp)
             }
             Spacer(Modifier.width(18.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Label("VOLTAGE")
-                ValueWithUnit(fmt(data.voltage, 1), "V", 34.sp)
+                ValueWithUnit(if (data.voltageKnown) fmt(data.voltage, 1) else "—", "V", bigNumber(34f, fit))
             }
         }
     }
@@ -262,12 +308,29 @@ private fun BatteryPanel(data: WheelData) {
 
 /** Shown instead of the numbers until a real wheel is connected and sending data. */
 @Composable
-private fun NoWheelPanel(linkText: String, onConnect: () -> Unit) {
-    val connecting = linkText.startsWith("Connecting") || linkText.startsWith("Reconnecting")
+private fun NoWheelPanel(
+    linkText: String,
+    onConnect: () -> Unit,
+    unsupported: Boolean = false,
+    waitingForData: Boolean = false,
+) {
+    val connecting = !unsupported &&
+        (waitingForData || linkText.startsWith("Connecting") || linkText.startsWith("Reconnecting"))
     Panel(Modifier.fillMaxWidth()) {
-        Label(if (connecting) "CONNECTING" else "NO WHEEL CONNECTED")
+        Label(
+            when {
+                unsupported -> "WHEEL NOT SUPPORTED YET"
+                connecting -> "CONNECTING"
+                else -> "NO WHEEL CONNECTED"
+            }
+        )
         Text(
-            if (connecting) "Waiting for the wheel to send data…" else "Turn your wheel on, then connect it in the Wheel tab.",
+            when {
+                unsupported -> "Noobie is connected to this wheel but can't read its data yet. " +
+                    "Supported so far: KingSong, Begode, Veteran and Inmotion V9, V11–V14."
+                connecting -> "Waiting for the wheel to send data…"
+                else -> "Turn your wheel on, then connect it in the Wheel tab."
+            },
             color = TextMain,
             fontSize = 17.sp,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
@@ -278,16 +341,22 @@ private fun NoWheelPanel(linkText: String, onConnect: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
-            ) { Text("Connect a wheel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            ) {
+                Text(
+                    if (unsupported) "Choose another wheel" else "Connect a wheel",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun Tile(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
+private fun Tile(label: String, value: String, unit: String, fit: Float = 1f, modifier: Modifier = Modifier) {
     Panel(modifier, radius = 16.dp) {
         Label(label)
-        ValueWithUnit(value, unit, 32.sp)
+        ValueWithUnit(value, unit, bigNumber(32f, fit))
     }
 }
 
