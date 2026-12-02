@@ -8,11 +8,12 @@ import org.noobie.app.wheel.WheelData
 /** Run in Android Studio: right-click this file > Run 'RideAlertsTest'. */
 class RideAlertsTest {
 
-    // Time reports off here; they have their own tests below.
     // Time reports and preflight limit off here; they have their own tests below.
     private val s = AlertSettings(
-        voiceOn = true, speedAlertMph = 15, reportEveryMiles = 1.0, reportEverySec = 0, preflightLimit = false,
+        voiceOn = true, speedAlertKmh = mphToKmh(15), reportEveryDistance = 1.0, reportEverySec = 0, preflightLimit = false,
+        onlyWhenMoving = false, // has its own tests below
     )
+    private fun mphToKmh(mph: Int) = mph / RideAlerts.MILES_PER_KM
     private fun wheel(
         mph: Double = 0.0,
         battery: Int = 95,
@@ -219,7 +220,7 @@ class RideAlertsTest {
     @Test
     fun timeReportIncludesSafeSpeed() {
         val a = RideAlerts()
-        val t = s.copy(reportEverySec = 60, speedAlertMph = 30)
+        val t = s.copy(reportEverySec = 60, speedAlertKmh = mphToKmh(30))
         a.evaluate(0, learnedWheel(mph = 18.0), true, 80, t)
         assertEquals(
             listOf("Speed 18. Safe 26. Battery 95"),
@@ -230,7 +231,7 @@ class RideAlertsTest {
     @Test
     fun safeSpeedVoiceOff() {
         val a = RideAlerts()
-        val off = s.copy(safeSpeedVoice = false, reportEverySec = 60, speedAlertMph = 40)
+        val off = s.copy(safeSpeedVoice = false, reportEverySec = 60, speedAlertKmh = mphToKmh(40))
         a.evaluate(0, learnedWheel(mph = 18.0), true, 80, off)
         assertEquals(emptyList<String>(), texts(a.evaluate(500, learnedWheel(mph = 27.0), true, 80, off)))
         assertEquals(listOf("Speed 18. Battery 95"), texts(a.evaluate(61_000, learnedWheel(mph = 18.0), true, 80, off)))
@@ -246,7 +247,7 @@ class RideAlertsTest {
         val a = RideAlerts()
         val first = texts(a.evaluate(0, learnedWheel(mph = 0.0).copy(batteryPercent = 59), true, 80, p))
         assertTrue(first.contains("Preflight. Battery 59 percent. Suggested tiltback 24 miles per hour."))
-        assertEquals(24.0, a.tripLimitMph!!, 0.001)
+        assertEquals(24.0, a.tripLimit!!, 0.001)
     }
 
     @Test
@@ -269,7 +270,7 @@ class RideAlertsTest {
         a.evaluate(0, learnedWheel(mph = 0.0), true, 80, p)
         // moving; resting voltage reads higher (would allow 26): the limit must NOT go up while riding
         a.evaluate(1000, learnedWheel(mph = 15.0).copy(restVoltage = 76.0), true, 80, p)
-        assertEquals(24.0, a.tripLimitMph!!, 0.001)
+        assertEquals(24.0, a.tripLimit!!, 0.001)
     }
 
     @Test
@@ -278,7 +279,7 @@ class RideAlertsTest {
         a.evaluate(0, learnedWheel(mph = 0.0), true, 80, p)
         val lowered = texts(a.evaluate(1000, learnedWheel(mph = 14.0).copy(restVoltage = 71.0), true, 80, p))
         assertEquals(listOf("Limit lowered to 23."), lowered)
-        assertEquals(23.0, a.tripLimitMph!!, 0.001)
+        assertEquals(23.0, a.tripLimit!!, 0.001)
     }
 
     @Test
@@ -298,7 +299,7 @@ class RideAlertsTest {
     @Test
     fun timeReportSaysLimit() {
         val a = RideAlerts()
-        val t = p.copy(reportEverySec = 60, speedAlertMph = 30)
+        val t = p.copy(reportEverySec = 60, speedAlertKmh = mphToKmh(30))
         a.evaluate(0, learnedWheel(mph = 18.0), true, 80, t)
         assertEquals(listOf("Speed 18. Limit 24. Battery 95"),
             texts(a.evaluate(61_000, learnedWheel(mph = 18.0), true, 80, t)))
@@ -310,5 +311,106 @@ class RideAlertsTest {
         a.evaluate(0, learnedWheel(mph = 0.0), true, 80, p)
         a.resetPreflight()
         assertTrue(texts(a.evaluate(500, learnedWheel(mph = 0.0), true, 80, p)).any { it.startsWith("Preflight.") })
+    }
+
+    // ---------------- Metric units ----------------
+
+    private val metric = s.copy(metric = true, speedAlertKmh = 25.0, tempAlarmC = 60.0)
+
+    @Test
+    fun metricSpeedAlertSaysKmh() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(), true, 80, metric)
+        // 26.4 km/h = 16.4 mph; spoken in km/h
+        assertEquals(listOf("Speed 26"), texts(a.evaluate(500, wheel().copy(speedKmh = 26.4), true, 80, metric)))
+    }
+
+    @Test
+    fun metricDistanceReportEveryKm() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(mph = 12.0, totalKm = 100.0), true, 80, metric)
+        assertEquals(emptyList<String>(), texts(a.evaluate(500, wheel(mph = 12.0, totalKm = 100.9), true, 80, metric)))
+        assertEquals(
+            listOf("1.0 kilometers. Speed 19. Battery 95 percent. Phone 80 percent."),
+            texts(a.evaluate(1000, wheel(mph = 12.0, totalKm = 101.0), true, 80, metric)),
+        )
+    }
+
+    @Test
+    fun metricTemperatureInCelsius() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(), true, 80, metric)
+        assertEquals(
+            listOf("Temperature high. 61 degrees"),
+            texts(a.evaluate(500, wheel().copy(temperatureC = 61.0), true, 80, metric)),
+        )
+    }
+
+    @Test
+    fun usSettingTriggersExactlyAtItsValue() {
+        // 15 mph saved as km/h must still trigger at exactly 15.0 mph
+        val a = RideAlerts()
+        a.evaluate(0, wheel(), true, 80, s)
+        assertEquals(listOf("Speed 15"), texts(a.evaluate(500, wheel(mph = 15.0), true, 80, s)))
+    }
+
+    @Test
+    fun metricPreflightInWholeKmh() {
+        val a = RideAlerts()
+        val first = texts(a.evaluate(0, learnedWheel(mph = 0.0), true, 80, p.copy(metric = true)))
+        assertTrue(first.any { it.endsWith("kilometers per hour.") })
+        val limit = a.tripLimit!!
+        assertEquals(Math.floor(limit), limit, 0.0) // whole km/h
+        assertEquals(limit, a.tripLimitKmh!!, 1e-9)
+        // never above the careful limit worked out in mph (24.x mph)
+        assertTrue(limit * RideAlerts.MILES_PER_KM < 25.0)
+    }
+
+    @Test
+    fun switchingUnitsSetsAFreshLimit() {
+        val a = RideAlerts()
+        a.evaluate(0, learnedWheel(mph = 0.0), true, 80, p)
+        assertEquals(24.0, a.tripLimit!!, 0.001)
+        val again = texts(a.evaluate(500, learnedWheel(mph = 0.0), true, 80, p.copy(metric = true)))
+        assertTrue(again.any { it.startsWith("Preflight.") && it.endsWith("kilometers per hour.") })
+    }
+
+    // ---------------- Quiet when stopped ----------------
+
+    private val quiet = s.copy(onlyWhenMoving = true)
+
+    @Test
+    fun batteryStepWaitsUntilMoving() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(battery = 91), true, 80, quiet)
+        a.evaluate(1000, wheel(battery = 88), true, 80, quiet)
+        // stopped: held even after 10 s
+        assertEquals(emptyList<String>(), texts(a.evaluate(12_000, wheel(battery = 88), true, 80, quiet)))
+        // riding faster than 6 mph: now it speaks
+        assertEquals(listOf("Battery 88 percent"), texts(a.evaluate(13_000, wheel(mph = 8.0, battery = 88), true, 80, quiet)))
+    }
+
+    @Test
+    fun lowBatterySpeaksEvenWhenStopped() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(battery = 21), true, 80, quiet)
+        a.evaluate(1000, wheel(battery = 19), true, 80, quiet)
+        assertEquals(listOf("Battery low. 19 percent"), texts(a.evaluate(12_000, wheel(battery = 19), true, 80, quiet)))
+    }
+
+    @Test
+    fun timeReportWaitsBelowSixMph() {
+        val a = RideAlerts()
+        val t = quiet.copy(reportEverySec = 60)
+        a.evaluate(0, wheel(mph = 4.0), true, 80, t)
+        assertEquals(emptyList<String>(), texts(a.evaluate(61_000, wheel(mph = 4.0), true, 80, t)))
+        assertEquals(listOf("Speed 7. Battery 95"), texts(a.evaluate(62_000, wheel(mph = 7.0), true, 80, t)))
+    }
+
+    @Test
+    fun alarmsStillSpeakWhenStopped() {
+        val a = RideAlerts()
+        a.evaluate(0, wheel(), true, 80, quiet)
+        assertEquals(listOf("Power 85"), texts(a.evaluate(500, wheel(load = 85), true, 80, quiet)))
     }
 }

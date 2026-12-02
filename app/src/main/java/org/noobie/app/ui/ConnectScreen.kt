@@ -61,6 +61,7 @@ import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.service.RideService
 import org.noobie.app.ui.theme.Warning
+import org.noobie.app.wheel.Units
 
 /** Phase 2 screen: find a wheel, connect, and watch the raw data arrive. */
 @Composable
@@ -159,6 +160,9 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
 
         // ---- Trip settings ----
         item { TripSettingsPanel() }
+
+        // ---- Units and screen ----
+        item { DisplayPanel() }
 
         // ---- Scan ----
         item {
@@ -271,6 +275,7 @@ private fun VoicePanel() {
     val context = LocalContext.current
     val settings by SettingsStore.settings.collectAsState()
     fun save(newSettings: AlertSettings) = SettingsStore.update(newSettings)
+    val m = settings.metric
 
     Panel(Modifier.fillMaxWidth()) {
         Label("VOICE AND ALERTS")
@@ -313,30 +318,50 @@ private fun VoicePanel() {
             checked = settings.safeSpeedVoice,
             onChange = { save(settings.copy(safeSpeedVoice = it)) },
         )
+        SwitchRow(
+            title = "Quiet when stopped",
+            subtitle = "Reports and battery steps wait until you're riding faster than " +
+                (if (m) "10 km/h" else "6 mph") + ". Alarms always speak.",
+            checked = settings.onlyWhenMoving,
+            onChange = { save(settings.copy(onlyWhenMoving = it)) },
+        )
+        // Settings are stored in km/h and °C; the buttons step by 1 (or 5) in the rider's units.
+        val speedShown = Units.wholeSpeed(settings.speedAlertKmh, m)
+        val (speedMin, speedMax) = if (m) 8 to 80 else 5 to 50
         StepperRow(
             title = "Speed alert",
             subtitle = "Says your speed at or above this",
-            value = "${settings.speedAlertMph} mph",
-            onMinus = { save(settings.copy(speedAlertMph = (settings.speedAlertMph - 1).coerceAtLeast(5))) },
-            onPlus = { save(settings.copy(speedAlertMph = (settings.speedAlertMph + 1).coerceAtMost(50))) },
+            value = "$speedShown ${Units.speedUnit(m)}",
+            onMinus = {
+                val next = (speedShown - 1).coerceAtLeast(speedMin)
+                save(settings.copy(speedAlertKmh = Units.speedToKmh(next.toDouble(), m)))
+            },
+            onPlus = {
+                val next = (speedShown + 1).coerceAtMost(speedMax)
+                save(settings.copy(speedAlertKmh = Units.speedToKmh(next.toDouble(), m)))
+            },
         )
+        val tempOn = settings.tempAlarmC > 0
+        val tempShown = Units.wholeTemp(settings.tempAlarmC, m)
+        // 100–180 °F, or 40–80 °C
+        val (tempMin, tempMax) = if (m) 40 to 80 else 100 to 180
         StepperRow(
             title = "Temperature alarm",
             subtitle = "Wheel temperature at or above this",
-            value = if (settings.tempAlarmF == 0) "Off" else "${settings.tempAlarmF} °F",
+            value = if (!tempOn) "Off" else "$tempShown ${Units.tempUnit(m)}",
             onMinus = {
-                val next = settings.tempAlarmF - 5
-                save(settings.copy(tempAlarmF = if (next < 100) 0 else next))
+                val next = tempShown - 5
+                save(settings.copy(tempAlarmC = if (!tempOn || next < tempMin) 0.0 else Units.tempToC(next.toDouble(), m)))
             },
             onPlus = {
-                val next = if (settings.tempAlarmF == 0) 100 else settings.tempAlarmF + 5
-                save(settings.copy(tempAlarmF = next.coerceAtMost(180)))
+                val next = if (!tempOn) tempMin else (tempShown + 5).coerceAtMost(tempMax)
+                save(settings.copy(tempAlarmC = Units.tempToC(next.toDouble(), m)))
             },
         )
 
         Spacer(Modifier.height(12.dp))
         Text("Speed and battery every", color = TextMain, fontSize = 16.sp)
-        Text("Only while moving", color = TextMuted, fontSize = 12.sp)
+        Text("Only while riding", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(30 to "30 s", 60 to "1 min", 120 to "2 min", 0 to "Off").forEach { (seconds, label) ->
@@ -356,11 +381,12 @@ private fun VoicePanel() {
 
         Spacer(Modifier.height(12.dp))
         Text("Full status report every", color = TextMain, fontSize = 16.sp)
-        Text("Miles, speed, wheel and phone battery", color = TextMuted, fontSize = 12.sp)
+        Text("Distance, speed, wheel and phone battery", color = TextMuted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0.5 to "½ mi", 1.0 to "1 mi", 2.0 to "2 mi", 0.0 to "Off").forEach { (miles, label) ->
-                val selected = settings.reportEveryMiles == miles
+            val u = Units.distanceUnit(m)
+            listOf(0.5 to "½ $u", 1.0 to "1 $u", 2.0 to "2 $u", 0.0 to "Off").forEach { (step, label) ->
+                val selected = settings.reportEveryDistance == step
                 if (selected) {
                     Button(
                         onClick = {},
@@ -368,7 +394,7 @@ private fun VoicePanel() {
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                     ) { Text(label) }
                 } else {
-                    OutlinedButton(onClick = { save(settings.copy(reportEveryMiles = miles)) }, contentPadding = ChoicePadding) {
+                    OutlinedButton(onClick = { save(settings.copy(reportEveryDistance = step)) }, contentPadding = ChoicePadding) {
                         Text(label, color = TextMain)
                     }
                 }
@@ -378,7 +404,10 @@ private fun VoicePanel() {
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = {
             Voice.init(context)
-            Voice.speak("Noobie voice check. Speed alert at ${settings.speedAlertMph} miles per hour.", urgent = true)
+            Voice.speak(
+                "Noobie voice check. Speed alert at ${Units.wholeSpeed(settings.speedAlertKmh, m)} ${Units.speedWords(m)}.",
+                urgent = true,
+            )
         }) { Text("Test voice", color = TextMain) }
     }
 }
@@ -437,6 +466,43 @@ private fun TripSettingsPanel() {
             subtitle = "Start recording when the wheel connects",
             checked = settings.autoStartTrip,
             onChange = { SettingsStore.update(settings.copy(autoStartTrip = it)) },
+        )
+    }
+}
+
+/** Units (US or metric) and lock-screen display. */
+@Composable
+private fun DisplayPanel() {
+    val settings by SettingsStore.settings.collectAsState()
+    Panel(Modifier.fillMaxWidth()) {
+        Label("UNITS AND SCREEN")
+        Spacer(Modifier.height(4.dp))
+        Text("Units", color = TextMain, fontSize = 16.sp)
+        Text("Your alarm settings keep their real value when you switch (15 mph becomes 24 km/h)", color = TextMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "US · mph, °F", true to "Metric · km/h, °C").forEach { (metric, label) ->
+                if (settings.metric == metric) {
+                    Button(
+                        onClick = {},
+                        contentPadding = ChoicePadding,
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+                    ) { Text(label) }
+                } else {
+                    OutlinedButton(
+                        onClick = { SettingsStore.update(settings.copy(metric = metric)) },
+                        contentPadding = ChoicePadding,
+                    ) { Text(label, color = TextMain) }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SwitchRow(
+            title = "Show over lock screen",
+            subtitle = "If the screen locks, waking the phone shows the ride screen without unlocking. " +
+                "Tip: the lock button on the Ride screen stops accidental touches.",
+            checked = settings.showOnLockScreen,
+            onChange = { SettingsStore.update(settings.copy(showOnLockScreen = it)) },
         )
     }
 }

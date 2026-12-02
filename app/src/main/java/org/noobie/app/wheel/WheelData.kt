@@ -8,7 +8,7 @@ package org.noobie.app.wheel
 data class WheelData(
     val wheelName: String = "",
     val connected: Boolean = false,
-    /** true = numbers come from a real wheel; false = pretend wheel. */
+    /** true = numbers come from a real wheel; false = empty (no wheel connected yet). */
     val isReal: Boolean = false,
 
     // Riding

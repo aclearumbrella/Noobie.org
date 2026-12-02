@@ -29,26 +29,32 @@ fun LiveDataScreen(
     data: WheelData,
     stale: Boolean,
     modifier: Modifier = Modifier,
-    safeMph: Double? = null,
-    limitMph: Double? = null,
+    /** Live safe speed in km/h (null = not known yet). */
+    safeKmh: Double? = null,
+    /** Preflight limit in km/h (a whole number in the rider's units). */
+    limitKmh: Double? = null,
 ) {
     val d = data
+    val m = LocalMetric.current
     val groups = listOf(
         "RIDING" to listOf(
-            "Speed" to "${fmt(Units.kmhToMph(d.speedKmh), 1)} mph",
-            "Top speed" to "${fmt(Units.kmhToMph(d.topSpeedKmh), 1)} mph",
-            "Average speed" to "${fmt(Units.kmhToMph(d.avgSpeedKmh), 1)} mph",
-            "Your speed alert" to "${fmt(Units.kmhToMph(d.alarmSpeedKmh), 0)} mph",
-            // KingSong F6 value. Reads 12.4 mph at rest on Sean's S18 while its tiltback is set to 31 mph,
-            // so what it means is not confirmed yet.
-            "Wheel limit value (unconfirmed)" to if (d.wheelSpeedLimitKmh > 0) "${fmt(Units.kmhToMph(d.wheelSpeedLimitKmh), 1)} mph" else "—",
+            "Speed" to speedText(d.speedKmh, m),
+            "Top speed" to speedText(d.topSpeedKmh, m),
+            "Average speed" to speedText(d.avgSpeedKmh, m),
+            "Your speed alert" to speedText(d.alarmSpeedKmh, m, 0),
+            // KingSong F6 value. Reads 12.4 mph (20 km/h) at rest on Sean's S18 while its tiltback is set to
+            // 31 mph. EUC World shows the same number as "Speed Limit", so it is the wheel's own value;
+            // why it is low at rest is not confirmed yet.
+            "Wheel limit value (unconfirmed)" to if (d.wheelSpeedLimitKmh > 0) speedText(d.wheelSpeedLimitKmh, m) else "—",
             "Load (power used)" to if (d.loadPercent >= 0) "${d.loadPercent} %" else "—",
             "Safety margin" to if (d.loadPercent >= 0) "${100 - d.loadPercent} %" else "—",
-            "Preflight limit (suggested tiltback)" to (limitMph?.let {
-                // km/h rounded DOWN so a tiltback set in km/h is never above the limit
-                "${fmt(it, 0)} mph · ${floor(it / 0.621371).toInt()} km/h"
+            "Preflight limit (suggested tiltback)" to (limitKmh?.let {
+                // The other unit is rounded DOWN, so a tiltback set in that unit is never above the limit.
+                val mph = floor(Units.kmhToMph(it) + 1e-6).toInt()
+                val kmh = floor(it + 1e-6).toInt()
+                if (m) "$kmh km/h · $mph mph" else "$mph mph · $kmh km/h"
             } ?: "—"),
-            "Safe speed now (live)" to (safeMph?.let { "${fmt(it, 1)} mph" } ?: if (d.isReal) "learning…" else "—"),
+            "Safe speed now (live)" to (safeKmh?.let { speedText(it, m) } ?: if (d.isReal) "learning…" else "—"),
             "Safe speed model" to when {
                 d.modelReady -> "learned · ${d.modelSamples} samples"
                 d.isReal -> "learning · ${d.modelSamples} of 50"
@@ -66,13 +72,13 @@ fun LiveDataScreen(
             "Charging" to if (d.charging) "Yes" else "No",
         ),
         "TEMPERATURE" to listOf(
-            "Main board" to "${fmt(Units.celsiusToF(d.temperatureC), 0)} °F",
-            "Second sensor" to (d.temperature2C?.let { "${fmt(Units.celsiusToF(it), 0)} °F" } ?: "—"),
+            "Main board" to tempText(d.temperatureC, m),
+            "Second sensor" to (d.temperature2C?.let { tempText(it, m) } ?: "—"),
             "Fan" to if (d.fanOn) "On" else "Off",
         ),
         "DISTANCE" to listOf(
-            "This trip (wheel)" to "${fmt(Units.kmToMiles(d.tripKm), 2)} mi",
-            "Wheel total" to "${fmt(Units.kmToMiles(d.totalKm), 2)} mi",
+            "This trip (wheel)" to distanceText(d.tripKm, m),
+            "Wheel total" to distanceText(d.totalKm, m),
             "Wheel timer" to "${d.wheelSeconds / 60} min ${d.wheelSeconds % 60} s",
         ),
         "WHEEL" to listOf(
@@ -99,7 +105,7 @@ fun LiveDataScreen(
                 modifier = Modifier.padding(top = 8.dp),
             )
             val note = when {
-                !d.isReal -> "Pretend wheel. Connect a real wheel in the Wheel tab."
+                !d.isReal -> "No wheel connected. Connect one in the Wheel tab."
                 stale -> "No fresh data from the wheel. Showing the last values received."
                 else -> ""
             }
@@ -108,7 +114,8 @@ fun LiveDataScreen(
             }
             }
         }
-        groups.forEach { (title, rows) ->
+        // No wheel: no numbers to show (never zeros that could be mistaken for real readings).
+        if (d.isReal) groups.forEach { (title, rows) ->
             item {
                 Panel(Modifier.fillMaxWidth()) {
                     Label(title)

@@ -37,6 +37,7 @@ import org.noobie.app.trips.TripPoint
 import org.noobie.app.trips.TripRecorder
 import org.noobie.app.trips.TripStore
 import org.noobie.app.trips.TripSummary
+import org.noobie.app.wheel.Units
 import java.util.Locale
 
 /**
@@ -135,9 +136,10 @@ class RideService : Service() {
     }
 
     private fun spoken(s: TripSummary): String {
-        val miles = s.distanceKm * RideAlerts.MILES_PER_KM
+        val metric = SettingsStore.settings.value.metric
+        val dist = Units.distance(s.distanceKm, metric)
         val minutes = s.durationSec / 60
-        return String.format(Locale.US, "%.1f miles, %d minutes.", miles, minutes)
+        return String.format(Locale.US, "%.1f %s, %d minutes.", dist, Units.distanceWords(metric), minutes)
     }
 
     // ---------------- Every half second ----------------
@@ -157,7 +159,7 @@ class RideService : Service() {
         // Voice alerts
         alerts.evaluate(now, data, fresh, phoneBattery(), settings)
             .forEach { Voice.speak(it.text, it.urgent) }
-        RideState.setTripLimit(if (settings.preflightLimit) alerts.tripLimitMph else null)
+        RideState.setTripLimit(if (settings.preflightLimit) alerts.tripLimitKmh else null)
 
         // Trip recording: one row per second
         if (TripRecorder.state.value.recording && now - lastRecordMs >= 1_000) {
@@ -209,10 +211,11 @@ class RideService : Service() {
     private fun notificationText(fresh: Boolean, wheel: String, state: LinkState): String {
         val data = WheelLink.wheelData.value
         val trip = TripRecorder.state.value
+        val metric = SettingsStore.settings.value.metric
         val wheelPart = when {
             fresh && data != null -> String.format(
-                Locale.US, "%s · %.1f mph · %d%%",
-                wheel, data.speedKmh * RideAlerts.MILES_PER_KM, data.batteryPercent,
+                Locale.US, "%s · %.1f %s · %d%%",
+                wheel, Units.speed(data.speedKmh, metric), Units.speedUnit(metric), data.batteryPercent,
             )
             state == LinkState.RECONNECTING -> "Wheel connection lost · reconnecting…"
             state == LinkState.DISCONNECTED -> "No wheel"
@@ -220,8 +223,8 @@ class RideService : Service() {
         }
         return if (trip.recording) {
             String.format(
-                Locale.US, "Recording trip · %.2f mi · %s",
-                trip.summary.distanceKm * RideAlerts.MILES_PER_KM, wheelPart,
+                Locale.US, "Recording trip · %.2f %s · %s",
+                Units.distance(trip.summary.distanceKm, metric), Units.distanceUnit(metric), wheelPart,
             )
         } else {
             wheelPart

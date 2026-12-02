@@ -1,6 +1,7 @@
 package org.noobie.app.alerts
 
 import org.noobie.app.wheel.LoadModel
+import org.noobie.app.wheel.Units
 import org.noobie.app.wheel.WheelData
 import java.util.Locale
 import kotlin.math.floor
@@ -9,10 +10,12 @@ import kotlin.math.roundToInt
 /** Rider's voice, alert and trip choices. Saved on the phone by SettingsStore. */
 data class AlertSettings(
     val voiceOn: Boolean = true,
-    /** Say the speed out loud at or above this. */
-    val speedAlertMph: Int = 15,
-    /** Spoken status report every this many miles. 0 = off. */
-    val reportEveryMiles: Double = 1.0,
+    /** Units the rider sees and hears: false = US (mph, miles, °F), true = metric (km/h, km, °C). */
+    val metric: Boolean = false,
+    /** Say the speed out loud at or above this (stored in km/h; 24.14 km/h = 15 mph). */
+    val speedAlertKmh: Double = 15.0 / Units.MILES_PER_KM,
+    /** Spoken status report every this many miles (US) or km (metric). 0 = off. */
+    val reportEveryDistance: Double = 1.0,
     /** Short "Speed 14. Battery 82." report every this many seconds while moving. 0 = off. */
     val reportEverySec: Int = 60,
     /**
@@ -20,8 +23,8 @@ data class AlertSettings(
      * 80 % load = 20 % safety margin (EUC World's default). Helps prevent cut-outs.
      */
     val powerAlarmPercent: Int = 80,
-    /** Temperature alarm in °F. 0 = off. 140 °F is EUC World's default. */
-    val tempAlarmF: Int = 140,
+    /** Temperature alarm in °C (stored in °C; 60 °C = 140 °F, EUC World's default). 0 = off. */
+    val tempAlarmC: Double = 60.0,
     /** Record the GPS route during trips. ON by default (Sean's decision, Dec 1 2026). */
     val gpsRoute: Boolean = true,
     /** Start a trip automatically when the wheel connects. */
@@ -36,6 +39,14 @@ data class AlertSettings(
      * Off = the live safe speed is shown and spoken as information only.
      */
     val preflightLimit: Boolean = true,
+    /**
+     * Routine messages (time and distance reports, battery steps above 20 %) wait until you are
+     * moving faster than 6 mph / 10 km/h, so the voice stays quiet at lights and while walking the wheel.
+     * Alarms and warnings always speak.
+     */
+    val onlyWhenMoving: Boolean = true,
+    /** Show the ride screen over the phone's lock screen. */
+    val showOnLockScreen: Boolean = false,
 )
 
 /**
@@ -56,9 +67,12 @@ data class AlertSettings(
  *  - Battery: say it at each 10 % step down. The drop must hold for 10 s first,
  *    because voltage (and so %) dips briefly when you accelerate.
  *    At 20 % and below it is urgent: "Battery low".
- *  - Every N miles: miles, speed, wheel battery, phone battery.
+ *  - Every N miles (or km): distance, speed, wheel battery, phone battery.
  *  - Every N seconds while moving (faster than 2 mph): "Speed 14. Battery 82."
  *    Skipped if anything else is being said at that moment.
+ *  - "Only when moving" (on by default): time and distance reports and battery steps above 20 %
+ *    wait until you are faster than 6 mph / 10 km/h.
+ *  - Numbers are spoken in the rider's units (mph / km/h, miles / km, °F / °C).
  *  - Phone battery low at 15 % (once, until it is back above 20 %).
  */
 class RideAlerts {
@@ -74,15 +88,19 @@ class RideAlerts {
     private var lastSafeAlertMs = Long.MIN_VALUE
     private var overLimit = false
 
-    /** The current preflight limit in whole mph (null = not set yet). Read by the screens. */
-    var tripLimitMph: Double? = null
+    /** The current preflight limit as a whole number in the rider's units (null = not set yet). */
+    var tripLimit: Double? = null
         private set
+    private var limitIsMetric = false
+
+    /** The preflight limit in km/h (null = not set yet). Read by the screens. */
+    val tripLimitKmh: Double? get() = tripLimit?.let { Units.speedToKmh(it, limitIsMetric) }
     private var stoppedSinceMs = Long.MIN_VALUE
     private var refreshedThisStop = false
 
     /** Start over: the next reading sets a fresh preflight limit (call when a trip starts). */
     fun resetPreflight() {
-        tripLimitMph = null
+        tripLimit = null
         stoppedSinceMs = Long.MIN_VALUE
         refreshedThisStop = false
     }
@@ -92,7 +110,8 @@ class RideAlerts {
     private var pendingSince = 0L
 
     private var startTotalKm = -1.0
-    private var nextReportMiles = 0.0
+    private var nextReport = 0.0
+    private var reportMetric = false
 
     private var phoneWarned = false
     private var lastTimeReportMs = Long.MIN_VALUE
@@ -125,7 +144,12 @@ class RideAlerts {
         wasUp = linkUp
 
         if (linkUp && d != null) {
+            val m = s.metric
             val mph = d.speedKmh * MILES_PER_KM
+            /** Speed in the rider's units. */
+            val spd = Units.speed(d.speedKmh, m)
+            // Routine messages wait while stopped or walking the wheel.
+            val routineOk = !s.onlyWhenMoving || mph >= QUIET_BELOW_MPH
 
             // ---- Power alarm (load / PWM) — highest priority ----
             var powerAlarmNow = false
@@ -139,46 +163,50 @@ class RideAlerts {
 
             // ---- Preflight limit (careful, fixed while moving) ----
             val alarmPct = if (s.powerAlarmPercent > 0) s.powerAlarmPercent else 80
-            val hardMph = d.safeSpeedKmh(alarmPct, LoadModel.HARD_PUSH_A)?.let { floor(it * MILES_PER_KM) }
-            if (s.preflightLimit && hardMph != null) {
-                val limit = tripLimitMph
+            // Whole number in the rider's units, rounded DOWN (the careful side).
+            val hard = d.safeSpeedKmh(alarmPct, LoadModel.HARD_PUSH_A)?.let { floor(Units.speed(it, m)) }
+            if (tripLimit != null && limitIsMetric != m) tripLimit = null // units changed: set a fresh one
+            if (s.preflightLimit && hard != null) {
+                val limit = tripLimit
                 when {
                     limit == null -> {
-                        tripLimitMph = hardMph
+                        tripLimit = hard
+                        limitIsMetric = m
                         out += Message(
                             "Preflight. Battery ${d.batteryPercent} percent. " +
-                                "Suggested tiltback ${hardMph.toInt()} miles per hour."
+                                "Suggested tiltback ${hard.toInt()} ${Units.speedWords(m)}."
                         )
                     }
                     mph < STOP_MPH -> {
                         if (stoppedSinceMs == Long.MIN_VALUE) stoppedSinceMs = now
                         if (!refreshedThisStop && now - stoppedSinceMs >= STOP_HOLD_MS) {
                             refreshedThisStop = true
-                            if (hardMph != limit) {
-                                tripLimitMph = hardMph
-                                out += Message("Limit updated. Suggested tiltback ${hardMph.toInt()}.")
+                            if (hard != limit) {
+                                tripLimit = hard
+                                out += Message("Limit updated. Suggested tiltback ${hard.toInt()}.")
                             }
                         }
                     }
                     else -> {
                         stoppedSinceMs = Long.MIN_VALUE
                         refreshedThisStop = false
-                        if (hardMph < limit) {
-                            tripLimitMph = hardMph
-                            out += Message("Limit lowered to ${hardMph.toInt()}.")
+                        if (hard < limit) {
+                            tripLimit = hard
+                            out += Message("Limit lowered to ${hard.toInt()}.")
                         }
                     }
                 }
             }
 
             // ---- Over the limit / safe speed warning ----
-            val safeMph = d.safeSpeedKmh(alarmPct)?.let { it * MILES_PER_KM }
-            val limitMph = if (s.preflightLimit) tripLimitMph else safeMph
+            val safe = d.safeSpeedKmh(alarmPct)?.let { Units.speed(it, m) }
+            /** Limit (preflight) or live safe speed, in the rider's units. */
+            val lim = if (s.preflightLimit) tripLimit else safe
             var safeWarnNow = false
-            if (s.safeSpeedVoice && !powerAlarmNow && limitMph != null && mph >= limitMph) {
+            if (s.safeSpeedVoice && !powerAlarmNow && lim != null && spd >= lim) {
                 safeWarnNow = true
                 if (lastSafeAlertMs == Long.MIN_VALUE || now - lastSafeAlertMs >= SAFE_REPEAT_MS) {
-                    val n = limitMph.roundToInt()
+                    val n = lim.roundToInt()
                     out += when {
                         !s.preflightLimit -> Message("Safe speed $n", urgent = true)
                         !overLimit -> Message("Safe limit $n. Going faster risks a cutout.", urgent = true)
@@ -192,19 +220,19 @@ class RideAlerts {
             }
 
             // ---- Temperature alarm ----
-            val tempF = d.temperatureC * 9.0 / 5.0 + 32.0
-            if (s.tempAlarmF > 0 && tempF >= s.tempAlarmF &&
+            if (s.tempAlarmC > 0 && d.temperatureC >= s.tempAlarmC - EPS &&
                 (lastTempAlertMs == Long.MIN_VALUE || now - lastTempAlertMs >= TEMP_REPEAT_MS)
             ) {
-                out += Message("Temperature high. ${tempF.roundToInt()} degrees", urgent = !powerAlarmNow)
+                val t = Units.temp(d.temperatureC, m).roundToInt()
+                out += Message("Temperature high. $t degrees", urgent = !powerAlarmNow)
                 lastTempAlertMs = now
             }
 
             // ---- Speed alert (skipped while the power alarm is sounding, so power is heard) ----
-            if (!powerAlarmNow && !safeWarnNow && s.speedAlertMph > 0 && mph >= s.speedAlertMph &&
+            if (!powerAlarmNow && !safeWarnNow && s.speedAlertKmh > 0 && d.speedKmh >= s.speedAlertKmh - EPS &&
                 (lastSpeedAlertMs == Long.MIN_VALUE || now - lastSpeedAlertMs >= SPEED_REPEAT_MS)
             ) {
-                out += Message("Speed ${mph.roundToInt()}", urgent = true)
+                out += Message("Speed ${spd.roundToInt()}", urgent = true)
                 lastSpeedAlertMs = now
             }
 
@@ -216,7 +244,9 @@ class RideAlerts {
                     if (pendingStep != step) {
                         pendingStep = step
                         pendingSince = now
-                    } else if (now - pendingSince >= BATTERY_HOLD_MS) {
+                    } else if (now - pendingSince >= BATTERY_HOLD_MS &&
+                        (routineOk || d.batteryPercent <= 20) // low battery always speaks
+                    ) {
                         batteryStep = step
                         pendingStep = -1
                         out += if (d.batteryPercent <= 20) {
@@ -230,18 +260,27 @@ class RideAlerts {
             }
 
             // ---- Distance reports ----
-            if (startTotalKm < 0) {
-                startTotalKm = d.totalKm
-                nextReportMiles = s.reportEveryMiles
-            }
-            val miles = (d.totalKm - startTotalKm) * MILES_PER_KM
-            if (s.reportEveryMiles > 0 && miles >= nextReportMiles) {
+            val dist = Units.distance(d.totalKm - maxOf(startTotalKm, 0.0), m)
+            if (startTotalKm < 0 || reportMetric != m) {
+                // First reading, or units changed: count from the next whole step in the new units.
+                if (startTotalKm < 0) startTotalKm = d.totalKm
+                reportMetric = m
+                val now0 = Units.distance(d.totalKm - startTotalKm, m)
+                nextReport = if (s.reportEveryDistance > 0) {
+                    (floor(now0 / s.reportEveryDistance) + 1) * s.reportEveryDistance
+                } else {
+                    0.0
+                }
+            } else if (s.reportEveryDistance > 0 && nextReport <= 0.0) {
+                // Reports were just switched on: start from the next whole step, don't speak now.
+                nextReport = (floor(dist / s.reportEveryDistance) + 1) * s.reportEveryDistance
+            } else if (s.reportEveryDistance > 0 && dist >= nextReport && routineOk) {
                 val phone = if (phoneBattery >= 0) " Phone $phoneBattery percent." else ""
                 out += Message(
-                    "${oneDecimal(miles)} miles. Speed ${mph.roundToInt()}. " +
+                    "${oneDecimal(dist)} ${Units.distanceWords(m)}. Speed ${spd.roundToInt()}. " +
                         "Battery ${d.batteryPercent} percent.$phone"
                 )
-                while (nextReportMiles <= miles) nextReportMiles += s.reportEveryMiles
+                while (nextReport <= dist) nextReport += s.reportEveryDistance
             }
 
             // ---- Time reports (speed + battery), only while moving ----
@@ -249,14 +288,14 @@ class RideAlerts {
                 if (lastTimeReportMs == Long.MIN_VALUE) {
                     lastTimeReportMs = now // start counting from the first reading
                 } else if (now - lastTimeReportMs >= s.reportEverySec * 1000L &&
-                    mph >= MOVING_MPH && out.isEmpty()
+                    mph >= MOVING_MPH && routineOk && out.isEmpty()
                 ) {
-                    val safePart = if (s.safeSpeedVoice && limitMph != null) {
-                        (if (s.preflightLimit) " Limit " else " Safe ") + "${limitMph.roundToInt()}."
+                    val safePart = if (s.safeSpeedVoice && lim != null) {
+                        (if (s.preflightLimit) " Limit " else " Safe ") + "${lim.roundToInt()}."
                     } else {
                         ""
                     }
-                    out += Message("Speed ${mph.roundToInt()}.$safePart Battery ${d.batteryPercent}")
+                    out += Message("Speed ${spd.roundToInt()}.$safePart Battery ${d.batteryPercent}")
                     lastTimeReportMs = now
                 }
             }
@@ -286,6 +325,10 @@ class RideAlerts {
         const val PHONE_LOW = 15
         const val PHONE_RESET = 20
         const val MOVING_MPH = 2.0
+        /** "Only when moving": routine messages wait below this (6 mph = about 10 km/h, as EUC World). */
+        const val QUIET_BELOW_MPH = 6.0
+        /** Tiny allowance so a setting converted between units still triggers exactly at its value. */
+        private const val EPS = 1e-6
 
         private fun oneDecimal(v: Double) = String.format(Locale.US, "%.1f", v)
     }

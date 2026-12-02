@@ -91,7 +91,7 @@ fun TripsScreen(modifier: Modifier = Modifier) {
                 Panel(Modifier.fillMaxWidth()) {
                     Label("RECORDING NOW")
                     Text(
-                        "${fmt(Units.kmToMiles(recorder.summary.distanceKm), 2)} mi · " +
+                        distanceText(recorder.summary.distanceKm, LocalMetric.current) + " · " +
                             duration(recorder.summary.durationSec) + " · stop it on the Ride screen",
                         color = Accent, fontSize = 15.sp,
                     )
@@ -120,12 +120,13 @@ fun TripsScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun Totals(all: List<TripSummary>) {
-    val miles = Units.kmToMiles(all.sumOf { it.distanceKm })
+    val m = LocalMetric.current
+    val dist = Units.distance(all.sumOf { it.distanceKm }, m)
     val riding = all.sumOf { it.ridingSec }
     Panel(Modifier.fillMaxWidth()) {
         Label("ALL TRIPS")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ValueWithUnit(fmt(miles, 1), "mi", 26.sp)
+            ValueWithUnit(fmt(dist, 1), Units.distanceUnit(m), 26.sp)
             ValueWithUnit("${all.size}", "trips", 26.sp)
             ValueWithUnit(duration(riding), "", 26.sp)
         }
@@ -136,6 +137,7 @@ private fun Totals(all: List<TripSummary>) {
 @Composable
 private fun TripRow(trip: TripStore.SavedTrip, onClick: () -> Unit) {
     val s = trip.summary
+    val m = LocalMetric.current
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
@@ -150,12 +152,12 @@ private fun TripRow(trip: TripStore.SavedTrip, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(date(s.startMs.takeIf { it > 0 } ?: trip.file.lastModified()), color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                duration(s.durationSec) + " · top ${fmt(Units.kmhToMph(s.topSpeedKmh), 1)} mph" +
+                duration(s.durationSec) + " · top " + speedText(s.topSpeedKmh, m) +
                     batteryUsed(s) + if (s.hasRoute) "" else " · no route",
                 color = TextMuted, fontSize = 13.sp,
             )
         }
-        ValueWithUnit(fmt(Units.kmToMiles(s.distanceKm), 2), "mi", 22.sp)
+        ValueWithUnit(fmt(Units.distance(s.distanceKm, m), 2), Units.distanceUnit(m), 22.sp)
     }
 }
 
@@ -207,17 +209,18 @@ private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, mo
             }
         }
         item {
+            val m = settings.metric
             val rows = listOf(
-                "Distance" to "${fmt(Units.kmToMiles(s.distanceKm), 2)} mi",
-                "GPS distance" to "${fmt(Units.kmToMiles(s.gpsDistanceKm), 2)} mi",
-                "Wheel distance" to "${fmt(Units.kmToMiles(s.wheelDistanceKm), 2)} mi",
+                "Distance" to distanceText(s.distanceKm, m),
+                "GPS distance" to distanceText(s.gpsDistanceKm, m),
+                "Wheel distance" to distanceText(s.wheelDistanceKm, m),
                 "Duration" to duration(s.durationSec),
                 "Riding time" to duration(s.ridingSec),
-                "Top speed" to "${fmt(Units.kmhToMph(s.topSpeedKmh), 1)} mph",
-                "Average riding speed" to "${fmt(Units.kmhToMph(s.avgRidingSpeedKmh), 1)} mph",
+                "Top speed" to speedText(s.topSpeedKmh, m),
+                "Average riding speed" to speedText(s.avgRidingSpeedKmh, m),
                 "Battery" to (if (s.batteryStart != null) "${s.batteryStart} % → ${s.batteryEnd} %" else "—"),
                 "Highest load" to (s.maxLoad?.let { "$it %" } ?: "—"),
-                "Highest temperature" to (s.maxTempC?.let { "${fmt(Units.celsiusToF(it), 0)} °F" } ?: "—"),
+                "Highest temperature" to (s.maxTempC?.let { tempText(it, m) } ?: "—"),
             )
             Panel(Modifier.fillMaxWidth()) {
                 rows.forEach { (label, value) ->

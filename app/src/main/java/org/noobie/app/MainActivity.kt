@@ -1,6 +1,7 @@
 package org.noobie.app
 
 import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,16 +18,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
-import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
@@ -38,13 +39,15 @@ import org.noobie.app.trips.TripRecorder
 import org.noobie.app.ui.BottomBar
 import org.noobie.app.ui.ConnectScreen
 import org.noobie.app.ui.LiveDataScreen
+import org.noobie.app.ui.LocalMetric
 import org.noobie.app.ui.MapScreen
 import org.noobie.app.ui.RideScreen
 import org.noobie.app.ui.Tab
+import org.noobie.app.ui.TouchLockOverlay
 import org.noobie.app.ui.TripsScreen
+import org.noobie.app.ui.distanceText
 import org.noobie.app.ui.duration
 import org.noobie.app.ui.theme.NoobieTheme
-import org.noobie.app.wheel.FakeWheel
 import org.noobie.app.wheel.WheelData
 
 class MainActivity : ComponentActivity() {
@@ -69,13 +72,16 @@ class MainActivity : ComponentActivity() {
                 var tabName by rememberSaveable { mutableStateOf(Tab.RIDE.name) }
                 val tab = Tab.valueOf(tabName)
 
-                val pretend = remember { FakeWheel().readings() }
-                val pretendData by pretend.collectAsState(initial = WheelData())
                 val realData by WheelLink.wheelData.collectAsState()
                 val link by WheelLink.status.collectAsState()
                 val settings by SettingsStore.settings.collectAsState()
                 val trip by TripRecorder.state.collectAsState()
-                val tripLimit by RideState.tripLimitMph.collectAsState()
+                val tripLimit by RideState.tripLimitKmh.collectAsState()
+                // Touch lock: swallows every touch until you hold the unlock bar.
+                var locked by rememberSaveable { mutableStateOf(false) }
+
+                // Show over the lock screen (rider's choice). Off by default.
+                LaunchedEffect(settings.showOnLockScreen) { showOverLockScreen(settings.showOnLockScreen) }
 
                 // Location permission is asked the first time you start a trip with GPS route on.
                 // Whatever the answer, the trip starts (without a route if location is refused).
@@ -102,17 +108,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // SAFETY: once you've chosen a real wheel, never fall back to pretend numbers.
+                // Only real wheel numbers are ever shown. With no wheel, the screens say so.
                 // If the link drops, keep the last real numbers and mark them stale.
                 val usingRealWheel = link.state != LinkState.DISCONNECTED
                 val real = realData
-                val alarmKmh = settings.speedAlertMph / RideAlerts.MILES_PER_KM
-                val shown: WheelData = (if (usingRealWheel && real != null) real else pretendData)
-                    .copy(alarmSpeedKmh = alarmKmh)
+                val noWheel = !usingRealWheel || real == null
+                val shown: WheelData = (if (!noWheel && real != null) real else WheelData())
+                    .copy(alarmSpeedKmh = settings.speedAlertKmh)
                 // Safe speed (real wheel only): where load would reach your power alarm under a firm push.
-                val safeMph: Double? = if (usingRealWheel && real != null) {
+                val safeKmh: Double? = if (usingRealWheel && real != null) {
                     real.safeSpeedKmh(if (settings.powerAlarmPercent > 0) settings.powerAlarmPercent else 80)
-                        ?.let { it * RideAlerts.MILES_PER_KM }
                 } else {
                     null
                 }
@@ -123,47 +128,72 @@ class MainActivity : ComponentActivity() {
                     LinkState.CONNECTED -> if (stale) "${link.deviceName} · No data" else link.deviceName
                     LinkState.CONNECTING -> "Connecting…"
                     LinkState.RECONNECTING -> "Reconnecting…"
-                    LinkState.DISCONNECTED -> "Pretend wheel · Connect"
+                    LinkState.DISCONNECTED -> "No wheel · Connect"
                 }
 
-                // Back button on any other tab returns to Ride.
-                BackHandler(enabled = tab != Tab.RIDE) { tabName = Tab.RIDE.name }
+                // Back button on any other tab returns to Ride. While locked, Back does nothing.
+                BackHandler(enabled = tab != Tab.RIDE && !locked) { tabName = Tab.RIDE.name }
+                BackHandler(enabled = locked) { }
 
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when (tab) {
-                                Tab.RIDE -> RideScreen(
-                                    data = shown,
-                                    linkText = linkText,
-                                    linkOn = link.state == LinkState.CONNECTED && !stale,
-                                    stale = stale,
-                                    onLinkClick = { tabName = Tab.WHEEL.name },
-                                    tripRecording = trip.recording,
-                                    tripStatus = duration(trip.summary.durationSec) + " · " +
-                                        String.format(java.util.Locale.US, "%.2f mi", trip.summary.distanceKm * RideAlerts.MILES_PER_KM),
-                                    tripMiles = if (trip.recording) trip.summary.distanceKm * RideAlerts.MILES_PER_KM else null,
-                                    onTripClick = { onTripClick() },
-                                    safeMph = safeMph,
-                                    limitMph = if (usingRealWheel) tripLimit else null,
-                                )
-                                Tab.LIVE -> LiveDataScreen(
-                                    data = shown,
-                                    stale = stale,
-                                    safeMph = safeMph,
-                                    limitMph = if (usingRealWheel) tripLimit else null,
-                                )
-                                Tab.TRIPS -> TripsScreen()
-                                Tab.MAP -> MapScreen()
-                                Tab.WHEEL -> ConnectScreen()
+                CompositionLocalProvider(LocalMetric provides settings.metric) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            Column(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    when (tab) {
+                                        Tab.RIDE -> RideScreen(
+                                            data = shown,
+                                            linkText = linkText,
+                                            linkOn = link.state == LinkState.CONNECTED && !stale,
+                                            stale = stale,
+                                            onLinkClick = { tabName = Tab.WHEEL.name },
+                                            tripRecording = trip.recording,
+                                            tripStatus = duration(trip.summary.durationSec) + " · " +
+                                                distanceText(trip.summary.distanceKm, settings.metric),
+                                            tripKm = if (trip.recording) trip.summary.distanceKm else null,
+                                            onTripClick = { onTripClick() },
+                                            safeKmh = safeKmh,
+                                            limitKmh = if (usingRealWheel) tripLimit else null,
+                                            onLockClick = { locked = true },
+                                            noWheel = noWheel,
+                                        )
+                                        Tab.LIVE -> LiveDataScreen(
+                                            data = shown,
+                                            stale = stale,
+                                            safeKmh = safeKmh,
+                                            limitKmh = if (usingRealWheel) tripLimit else null,
+                                        )
+                                        Tab.TRIPS -> TripsScreen()
+                                        Tab.MAP -> MapScreen()
+                                        Tab.WHEEL -> ConnectScreen()
+                                    }
+                                }
+                                BottomBar(selected = tab, onSelect = { tabName = it.name })
+                            }
+                            // Drawn last = on top of everything, including the bottom bar.
+                            if (locked) {
+                                TouchLockOverlay(onUnlock = { locked = false })
                             }
                         }
-                        BottomBar(selected = tab, onSelect = { tabName = it.name })
                     }
                 }
+            }
+        }
+    }
+
+    /** Lets the ride screen show over the phone's lock screen (or stops it). */
+    @Suppress("DEPRECATION") // the window flag is only used on Android 8.0, which has no setShowWhenLocked
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+        } else {
+            if (on) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
             }
         }
     }

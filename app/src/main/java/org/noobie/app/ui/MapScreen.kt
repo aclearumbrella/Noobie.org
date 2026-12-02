@@ -66,16 +66,19 @@ fun MapScreen(modifier: Modifier = Modifier) {
         }
 
         val l = loc
+        val m = settings.metric
+        // Short lengths: feet (US) or metres (metric).
+        fun len(meters: Double) = if (m) "${fmt(meters, 0)} m" else "${fmt(meters * 3.28084, 0)} ft"
         Panel(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Field("TRIP", "${fmt(Units.kmToMiles(trip.summary.distanceKm), 2)} mi")
+                Field("TRIP", distanceText(trip.summary.distanceKm, m))
                 Field("TIME", duration(trip.summary.durationSec))
-                Field("GPS SPEED", if (l != null && l.hasSpeed()) "${fmt(l.speed * 2.23694, 1)} mph" else "—")
+                Field("GPS SPEED", if (l != null && l.hasSpeed()) speedText(l.speed * 3.6, m) else "—")
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Field("ALTITUDE", if (l != null && l.hasAltitude()) "${fmt(l.altitude * 3.28084, 0)} ft" else "—")
+                Field("ALTITUDE", if (l != null && l.hasAltitude()) len(l.altitude) else "—")
                 Field("HEADING", if (l != null && l.hasBearing()) "${fmt(l.bearing.toDouble(), 0)}°" else "—")
-                Field("GPS ±", if (l != null && l.hasAccuracy()) "${fmt(l.accuracy * 3.28084, 0)} ft" else "no fix")
+                Field("GPS ±", if (l != null && l.hasAccuracy()) len(l.accuracy.toDouble()) else "no fix")
             }
         }
     }

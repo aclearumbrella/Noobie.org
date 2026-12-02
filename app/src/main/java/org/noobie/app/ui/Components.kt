@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -29,6 +30,7 @@ import org.noobie.app.ui.theme.NumberStyle
 import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.ui.theme.Track
+import org.noobie.app.wheel.Units
 import java.util.Locale
 
 // Building blocks shared by all screens.
@@ -98,3 +100,20 @@ internal fun Bar(fraction: Float, color: Color, height: Dp) {
 
 internal fun fmt(value: Double, decimals: Int): String =
     String.format(Locale.US, "%.${decimals}f", value)
+
+// ---- Units ----
+
+/** True when the rider chose metric (km/h, km, °C). Set once in MainActivity from the settings. */
+val LocalMetric = compositionLocalOf { false }
+
+/** e.g. "15.2 mph" or "24.5 km/h". */
+internal fun speedText(kmh: Double, metric: Boolean, decimals: Int = 1): String =
+    "${fmt(Units.speed(kmh, metric), decimals)} ${Units.speedUnit(metric)}"
+
+/** e.g. "2.31 mi" or "3.72 km". */
+internal fun distanceText(km: Double, metric: Boolean, decimals: Int = 2): String =
+    "${fmt(Units.distance(km, metric), decimals)} ${Units.distanceUnit(metric)}"
+
+/** e.g. "59 °F" or "15 °C". */
+internal fun tempText(c: Double, metric: Boolean): String =
+    "${fmt(Units.temp(c, metric), 0)} ${Units.tempUnit(metric)}"

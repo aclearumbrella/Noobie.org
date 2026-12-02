@@ -62,30 +62,39 @@ fun RideScreen(
     tripRecording: Boolean = false,
     /** e.g. "0:12:34 · 2.31 mi" while recording. */
     tripStatus: String = "",
-    /** Recorded trip distance in miles (shown in the TRIP tile while recording). */
-    tripMiles: Double? = null,
+    /** Recorded trip distance in km (shown in the TRIP tile while recording). */
+    tripKm: Double? = null,
     onTripClick: () -> Unit = {},
-    /** Safe speed in mph for a real wheel; null = not known yet (or pretend wheel). */
-    safeMph: Double? = null,
-    /** Preflight limit in whole mph (shown instead of the live safe speed when set). */
-    limitMph: Double? = null,
+    /** Safe speed in km/h for a real wheel; null = not known yet. */
+    safeKmh: Double? = null,
+    /** Preflight limit in km/h, a whole number in the rider's units (shown instead of the live safe speed). */
+    limitKmh: Double? = null,
+    /** Locks the screen against accidental touches (gloves, pockets). */
+    onLockClick: () -> Unit = {},
+    /** True when no wheel is connected (or it hasn't sent anything yet): show that instead of numbers. */
+    noWheel: Boolean = false,
 ) {
+    val m = LocalMetric.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Header(linkText, linkOn, onLinkClick)
-        SpeedPanel(data, stale, limitMph ?: safeMph, isLimit = limitMph != null)
-        BatteryPanel(data)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("TEMP", fmt(Units.celsiusToF(data.temperatureC), 0), "°F", Modifier.weight(1f))
-            Tile("LOAD", if (data.loadPercent >= 0) "${data.loadPercent}" else "—", "%", Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("POWER", fmt(data.powerW, 0), "W", Modifier.weight(1f))
-            Tile("TRIP", fmt(tripMiles ?: Units.kmToMiles(data.tripKm), 2), "mi", Modifier.weight(1f))
+        Header(linkText, linkOn, onLinkClick, onLockClick)
+        if (noWheel) {
+            NoWheelPanel(linkText, onLinkClick)
+        } else {
+            SpeedPanel(data, stale, limitKmh ?: safeKmh, isLimit = limitKmh != null, metric = m)
+            BatteryPanel(data)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("TEMP", fmt(Units.temp(data.temperatureC, m), 0), Units.tempUnit(m), Modifier.weight(1f))
+                Tile("LOAD", if (data.loadPercent >= 0) "${data.loadPercent}" else "—", "%", Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tile("POWER", fmt(data.powerW, 0), "W", Modifier.weight(1f))
+                Tile("TRIP", fmt(Units.distance(tripKm ?: data.tripKm, m), 2), Units.distanceUnit(m), Modifier.weight(1f))
+            }
         }
         Spacer(Modifier.weight(1f))
         Button(
@@ -111,7 +120,7 @@ fun RideScreen(
 }
 
 @Composable
-private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit) {
+private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit, onLockClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -128,6 +137,20 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit) {
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
         )
+        Spacer(Modifier.weight(1f))
+        // Touch lock: one tap locks; hold the bar at the bottom to unlock.
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Card)
+                .border(1.dp, Border, CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Lock screen", onClick = onLockClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            PadlockIcon(locked = true, color = TextMain, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(10.dp))
         Row(
             modifier = Modifier
                 .heightIn(min = 44.dp)
@@ -151,11 +174,10 @@ private fun Header(linkText: String, linkOn: Boolean, onLinkClick: () -> Unit) {
 }
 
 @Composable
-private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?, isLimit: Boolean = false) {
-    val mph = Units.kmhToMph(data.speedKmh)
-    val overAlarm = data.speedKmh >= data.alarmSpeedKmh
+private fun SpeedPanel(data: WheelData, stale: Boolean, safeKmh: Double?, isLimit: Boolean = false, metric: Boolean = false) {
+    val overAlarm = data.speedKmh >= data.alarmSpeedKmh - 1e-6
     // Safe speed (real wheel, model learned): the bar fills toward it; orange from 90 %.
-    val nearSafe = safeMph != null && safeMph > 0 && mph >= safeMph * 0.9
+    val nearSafe = safeKmh != null && safeKmh > 0 && data.speedKmh >= safeKmh * 0.9
     // Stale = the wheel stopped sending. Grey out the number so it can't be mistaken for live.
     val speedColor = when {
         stale -> TextMuted
@@ -163,7 +185,7 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?, isLimi
         else -> TextMain
     }
     val fraction = when {
-        safeMph != null && safeMph > 0 -> (mph / safeMph).toFloat()
+        safeKmh != null && safeKmh > 0 -> (data.speedKmh / safeKmh).toFloat()
         data.alarmSpeedKmh > 0 -> (data.speedKmh / data.alarmSpeedKmh).toFloat()
         else -> 0f
     }
@@ -171,10 +193,10 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?, isLimi
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Label(if (stale) "SPEED · NO DATA FROM WHEEL" else "SPEED")
-            Label("MPH")
+            Label(Units.speedUnit(metric).uppercase())
         }
         Text(
-            text = fmt(mph, 1),
+            text = fmt(Units.speed(data.speedKmh, metric), 1),
             style = NumberStyle.copy(fontSize = 110.sp, lineHeight = 110.sp),
             color = speedColor,
             textAlign = TextAlign.Center,
@@ -185,24 +207,24 @@ private fun SpeedPanel(data: WheelData, stale: Boolean, safeMph: Double?, isLimi
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                text = "Top ${fmt(Units.kmhToMph(data.topSpeedKmh), 1)} · Avg ${fmt(Units.kmhToMph(data.avgSpeedKmh), 1)}",
+                text = "Top ${fmt(Units.speed(data.topSpeedKmh, metric), 1)} · Avg ${fmt(Units.speed(data.avgSpeedKmh, metric), 1)}",
                 color = TextMuted,
                 fontSize = 13.sp,
             )
             Text(
                 text = buildAnnotatedString {
                     when {
-                        safeMph != null -> {
+                        safeKmh != null -> {
                             append(if (isLimit) "Limit " else "Safe speed ")
                             withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
-                                append(fmt(safeMph, if (isLimit) 0 else 1))
+                                append(fmt(Units.speed(safeKmh, metric), if (isLimit) 0 else 1))
                             }
                         }
                         data.isReal -> append("Safe speed: learning…")
                         else -> {
                             append("Alarm at ")
                             withStyle(SpanStyle(color = Warning, fontWeight = FontWeight.SemiBold)) {
-                                append(fmt(Units.kmhToMph(data.alarmSpeedKmh), 1))
+                                append(fmt(Units.speed(data.alarmSpeedKmh, metric), 0))
                             }
                         }
                     }
@@ -238,6 +260,29 @@ private fun BatteryPanel(data: WheelData) {
     }
 }
 
+/** Shown instead of the numbers until a real wheel is connected and sending data. */
+@Composable
+private fun NoWheelPanel(linkText: String, onConnect: () -> Unit) {
+    val connecting = linkText.startsWith("Connecting") || linkText.startsWith("Reconnecting")
+    Panel(Modifier.fillMaxWidth()) {
+        Label(if (connecting) "CONNECTING" else "NO WHEEL CONNECTED")
+        Text(
+            if (connecting) "Waiting for the wheel to send data…" else "Turn your wheel on, then connect it in the Wheel tab.",
+            color = TextMain,
+            fontSize = 17.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        if (!connecting) {
+            Button(
+                onClick = onConnect,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
+            ) { Text("Connect a wheel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
 @Composable
 private fun Tile(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
     Panel(modifier, radius = 16.dp) {
@@ -253,8 +298,9 @@ private fun RideScreenPreview() {
     NoobieTheme {
         RideScreen(
             data = WheelData(
-                wheelName = "Pretend wheel",
+                wheelName = "KS-S18 (preview)",
                 connected = true,
+                isReal = true,
                 speedKmh = 15.8,
                 topSpeedKmh = 22.7,
                 avgSpeedKmh = 12.2,
@@ -265,8 +311,8 @@ private fun RideScreenPreview() {
                 temperatureC = 15.0,
                 tripKm = 5.5,
             ),
-            linkText = "Pretend wheel · Connect",
-            linkOn = false,
+            linkText = "KS-S18 (preview)",
+            linkOn = true,
             onLinkClick = {},
         )
     }
