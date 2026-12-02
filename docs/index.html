@@ -82,6 +82,13 @@
 
   /* split blocks */
   .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .videos{display:flex;flex-wrap:wrap;gap:20px;justify-content:center}
+  .videos .promo{margin:0;width:300px;max-width:100%}
+  .shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .shots figure{margin:0}
+  .shots img{display:block;width:100%;height:auto;border-radius:18px;border:1px solid #2A3444;background:#000}
+  .shots figcaption{color:var(--muted);font-size:14px;margin-top:10px;line-height:1.45}
+  @media (max-width:760px){.shots{grid-template-columns:1fr;max-width:340px;margin:0 auto}}
   .list{margin:0;padding-left:20px;color:#C3CCDA}
   .list li{margin:6px 0}
   .safety{background:linear-gradient(0deg,rgba(245,165,36,.06),rgba(245,165,36,.06)),var(--card);border:1px solid rgba(245,165,36,.4);border-radius:20px;padding:28px}
@@ -136,7 +143,9 @@
   <nav aria-label="Main">
     <a href="#features">Features</a>
     <a href="#safety">Safety</a>
+    <a href="#screens">Screens</a>
     <a href="#wheels">Wheels</a>
+    <a href="#try">Try it</a>
     <a href="#open-source">Open source</a>
     <a href="#feedback">Feedback</a>
     <a href="#updates">Updates</a>
@@ -153,7 +162,7 @@
     <p class="lead">Big, easy-to-read numbers, voice alerts you can hear with the phone in your pocket, and a power alarm built to help you avoid cutouts. No subscription, no ads, no account.</p>
     <div class="ctas">
       <a class="btn primary" href="#feedback">Tell us what riders need</a>
-      <a class="btn ghost" href="https://github.com/aclearumbrella/Noobie.org">See the code on GitHub</a>
+      <a class="btn ghost" href="#try">Try the test build</a>
     </div>
     <ul class="facts">
       <li>Free forever</li>
@@ -194,12 +203,41 @@
 <!-- VIDEO -->
 <section id="video" aria-labelledby="video-title">
   <h2 id="video-title">See it in action</h2>
-  <p class="sub">A short look at Noobie.org.</p>
-  <!-- VIDEO: noobie-promo.mp4 and noobie-poster.jpg sit next to this page. -->
-  <video class="promo" controls playsinline preload="metadata" poster="noobie-poster.jpg">
-    <source src="noobie-promo.mp4" type="video/mp4">
-    Your browser can't play this video.
-  </video>
+  <p class="sub">Two short looks at Noobie.org.</p>
+  <!-- VIDEOS: the .mp4 and poster .jpg files sit next to this page. -->
+  <div class="videos">
+    <video class="promo" controls playsinline preload="metadata" poster="noobie-poster-2.jpg">
+      <source src="noobie-promo-2.mp4" type="video/mp4">
+      Your browser can't play this video.
+    </video>
+    <video class="promo" controls playsinline preload="metadata" poster="noobie-poster.jpg">
+      <source src="noobie-promo.mp4" type="video/mp4">
+      Your browser can't play this video.
+    </video>
+  </div>
+</section>
+
+<!-- SCREENSHOTS -->
+<section id="screens" aria-labelledby="screens-title">
+  <h2 id="screens-title">Real screens, real wheel</h2>
+  <p class="sub">Screenshots from Noobie.org connected to a KingSong S18 Pro+.</p>
+  <div class="shots">
+    <figure>
+      <img src="shot-live-1.jpg" width="540" height="1086" loading="lazy"
+           alt="Live data screen: speed, speed alert 30 mph, load 0 percent, safety margin 100 percent, safe speed 25.8 mph, learned safe speed model">
+      <figcaption><strong>Live data.</strong> Load and safety margin, plus Safe speed: learned from your own riding, so you know how fast is too fast at today's battery.</figcaption>
+    </figure>
+    <figure>
+      <img src="shot-live-2.jpg" width="540" height="1086" loading="lazy"
+           alt="Live data screen: battery 59 percent, 74.34 volts, temperatures, trip and total distance">
+      <figcaption><strong>Every number the wheel sends.</strong> Battery, voltage, current, temperatures, distances and wheel details, in miles or kilometres.</figcaption>
+    </figure>
+    <figure>
+      <img src="shot-ride-nodata.jpg" width="540" height="1086" loading="lazy"
+           alt="Ride screen while reconnecting: speed greyed out with the label no data from wheel">
+      <figcaption><strong>Honest when the link drops.</strong> The last real numbers stay on screen, greyed out and marked "no data", while Noobie reconnects. It never shows made-up numbers.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <!-- FEATURES -->
@@ -263,16 +301,40 @@
 <!-- WHEELS -->
 <section id="wheels" aria-labelledby="wheels-title">
   <h2 id="wheels-title">Wheels</h2>
-  <p class="sub">Each brand is added only after it's been tested on a real wheel.</p>
+  <p class="sub">"Needs testers" means Noobie reads recorded data from those wheels correctly in its tests, but nobody has ridden one with Noobie yet. If you ride one, you can help.</p>
   <div class="card" style="padding:8px 18px">
     <table class="wheel-table">
       <thead><tr><th scope="col">Brand</th><th scope="col">Status</th><th scope="col">Tested on</th></tr></thead>
       <tbody>
-        <tr><td>KingSong</td><td><span class="tag ok">Working</span></td><td>S18 Pro+</td></tr>
-        <tr><td>Inmotion</td><td><span class="tag soon">Next</span></td><td>V9 (in progress)</td></tr>
-        <tr><td>Begode, Veteran, others</td><td><span class="tag later">Later</span></td><td>—</td></tr>
+        <tr><td>KingSong (all models)</td><td><span class="tag ok">Working</span></td><td>S18 Pro+</td></tr>
+        <tr><td>Inmotion V9, V11, V11Y, V12, V12S, V13, V14</td><td><span class="tag ok">Working</span></td><td>V9</td></tr>
+        <tr><td>Begode / Gotway / ExtremeBull</td><td><span class="tag soon">Needs testers</span></td><td>—</td></tr>
+        <tr><td>Veteran / Leaperkim, Nosfet</td><td><span class="tag soon">Needs testers</span></td><td>—</td></tr>
+        <tr><td>Older Inmotion (V5, V8, V10), Ninebot</td><td><span class="tag later">Later</span></td><td>—</td></tr>
       </tbody>
     </table>
+  </div>
+</section>
+
+<!-- TRY IT -->
+<section id="try" aria-labelledby="try-title">
+  <h2 id="try-title">Try the test build</h2>
+  <p class="sub">For riders who want to help test. It's an early build, so please read this first.</p>
+  <div class="split">
+    <div class="card">
+      <h3 style="margin-top:0">Before you ride with it</h3>
+      <ul>
+        <li><strong>Keep your wheel's own alarms and tiltback on.</strong> Don't rely on Noobie's alarms or speed estimates yet.</li>
+        <li>Noobie never changes any setting on your wheel. It only reads data.</li>
+        <li>Android 8.0 or newer. Not on Google Play yet, so Android will ask you to allow installing the app.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Get it</h3>
+      <p>Download <strong>app-release.apk</strong> from the latest release on GitHub, open it on your phone, and allow "install unknown apps" when asked.</p>
+      <p style="margin-top:16px"><a class="btn primary" href="https://github.com/aclearumbrella/Noobie.org/releases/latest">Download the test build</a></p>
+      <p style="margin-top:12px">Then tell us how it went with the <a href="#feedback">feedback form</a>, including which wheel you ride.</p>
+    </div>
   </div>
 </section>
 
@@ -387,7 +449,7 @@
 
 <footer>
   <p><strong style="color:var(--text)">noobie<span style="color:var(--accent)">.org</span></strong> · a hobby project, in development, not for sale.</p>
-  <p>Not affiliated with KingSong, Inmotion, EUC World or any wheel maker. Brand names are used only to say which wheels work.</p>
+  <p>Not affiliated with KingSong, Inmotion, Begode, Veteran/Leaperkim, EUC World or any wheel maker. Brand names are used only to say which wheels work.</p>
 </footer>
 
 </div>
