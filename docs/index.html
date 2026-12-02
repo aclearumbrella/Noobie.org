@@ -139,6 +139,7 @@
     <a href="#wheels">Wheels</a>
     <a href="#open-source">Open source</a>
     <a href="#feedback">Feedback</a>
+    <a href="#updates">Updates</a>
   </nav>
 </header>
 
@@ -350,14 +351,35 @@
       </div>
 
       <div>
-        <label class="q" for="email">Email <span class="hint">Optional, only if you'd like a reply</span></label>
+        <label class="q" for="email">Email <span class="hint">Optional, only if you'd like a reply or updates</span></label>
         <input id="email" name="email" type="email" autocomplete="email">
+        <div class="checks" style="grid-template-columns:1fr;margin-top:12px">
+          <label><input type="checkbox" name="updates" value="Yes, invite me to the update list"> Email me Noobie.org updates (a few emails, leave any time)</label>
+        </div>
       </div>
 
-      <p class="form-note">Your answers go to the Noobie.org project through Formspree and are only used to decide what to build. No mailing list, nothing shared.</p>
+      <p class="form-note">Your answers go to the Noobie.org project through Formspree and are only used to decide what to build. You only get update emails if you tick the box, and your details are never shared.</p>
       <button class="btn primary" type="submit">Send feedback</button>
       <p class="form-msg" id="form-msg" role="status" aria-live="polite"></p>
     </form>
+  </div>
+</section>
+
+<!-- UPDATES -->
+<section id="updates" aria-labelledby="updates-title">
+  <h2 id="updates-title">Get update emails</h2>
+  <p class="sub">Join the Noobie.org rider list for news when there's a test build to try or something new to give feedback on. Only the project posts to it, so there are no reply-all threads, and you can leave any time.</p>
+  <div class="split">
+    <div class="card">
+      <h3 style="margin-top:0">With a Google account</h3>
+      <p>Open the group page and press <strong>Join group</strong>.</p>
+      <p style="margin-top:16px"><a class="btn primary" href="https://groups.google.com/g/noobieorg/about">Join the rider list</a></p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">With any email</h3>
+      <p>Send a blank email to the address below, then reply to the confirmation email Google sends you.</p>
+      <p style="margin-top:16px"><a class="btn ghost" style="overflow-wrap:anywhere;font-size:15px" href="mailto:noobieorg+subscribe@googlegroups.com?subject=Join%20the%20Noobie.org%20rider%20list">noobieorg+subscribe@googlegroups.com</a></p>
+    </div>
   </div>
 </section>
 
