@@ -130,6 +130,10 @@ class RideService : Service() {
     private fun stopTrip() {
         val summary = TripRecorder.stop()
         LocationTracker.stop()
+        // Learn how far this wheel's speedometer is off, from this ride's GPS (needs about 2 min).
+        summary?.takeIf { it.wheelName.isNotEmpty() && it.calibrationSeconds >= 60 }?.let {
+            SettingsStore.addSpeedCalibration(it.wheelName, it.speedCalibration, it.calibrationSeconds)
+        }
         if (SettingsStore.settings.value.voiceOn) {
             Voice.speak(if (summary == null) "Trip too short, not saved." else "Trip saved. " + spoken(summary))
         }
@@ -181,6 +185,8 @@ class RideService : Service() {
                     loadPct = d?.loadPercent?.takeIf { it >= 0 },
                     tempC = d?.temperatureC,
                     wheelTotalKm = d?.totalKm,
+                    wheelName = data?.wheelName?.takeIf { it.isNotEmpty() },
+                    speedFactor = d?.speedFactor,
                 )
             )
         }

@@ -63,6 +63,7 @@ class VeteranDecoder(
             data, voltage = voltage, speedKmh = speed, currentA = current, temperatureC = tempC,
             batteryPercent = batteryPercent(voltage, gen), loadPercent = if (pwm >= 0) pwm.roundToInt() else -1,
             totalKm = totalKm,
+            minPlausibleVoltage = cellsFor(gen) * 2.8,
         ).copy(
             tripKm = tripKm,
             charging = charging,

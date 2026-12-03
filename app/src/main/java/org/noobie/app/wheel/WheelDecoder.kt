@@ -68,9 +68,23 @@ class LiveTracker(
         batteryPercent: Int,
         loadPercent: Int,
         totalKm: Double = d.totalKm,
+        /** Readings below this voltage can't be real for this pack (0 = no check). */
+        minPlausibleVoltage: Double = 0.0,
     ): WheelData {
         val now = clock()
         val speed = abs(speedKmh)
+        if (voltage < minPlausibleVoltage) {
+            // e.g. a V9 once reported 37 V on a 20-cell (about 75 V) pack while parked.
+            // Don't let an impossible voltage reach the battery %, Safe speed or the limit.
+            return d.copy(
+                speedKmh = speed,
+                currentA = currentA,
+                temperatureC = temperatureC,
+                topSpeedKmh = max(d.topSpeedKmh, speed),
+                voltageKnown = false,
+                updatedAtMs = now,
+            )
+        }
         // Our own moving average (only counts time when moving faster than 1 km/h).
         if (haveLastLive) {
             val dt = min((now - lastLiveMs) / 1000.0, 2.0)
@@ -113,6 +127,7 @@ class LiveTracker(
         model.update(speed, currentA, voltage, loadPercent)
         return d.copy(
             voltage = voltage,
+            voltageKnown = true,
             speedKmh = speed,
             totalKm = totalKm,
             currentA = currentA,

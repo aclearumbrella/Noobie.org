@@ -96,4 +96,51 @@ class TripFileTest {
         assertEquals(4, Regex("<trkpt ").findAll(gpx).count())
         assertTrue(gpx.contains("<time>1970-01-01T00:16:40Z</time>"))
     }
+
+    @Test
+    fun wheelNameAndSpeedFactorSurviveTheFile() {
+        val p = TripPoint(timeMs = 1000, wheelSpeedKmh = 20.0, wheelName = "V9-E00055CC", speedFactor = 0.912)
+        val back = TripFile.parse(listOf(TripFile.HEADER, TripFile.row(p))).single()
+        assertEquals("V9-E00055CC", back.wheelName)
+        assertEquals(0.912, back.speedFactor!!, 1e-9)
+        assertEquals("V9-E00055CC", TripFile.summarize(listOf(back)).wheelName)
+    }
+
+    @Test
+    fun oldTripFilesStillRead() {
+        // 13 columns, before Dec 3, 2026
+        val old = "1796214406307,,,,,,0.00,100,83.13,0.03,0,27.00,168.730"
+        val back = TripFile.parse(listOf(old)).single()
+        assertEquals(null, back.wheelName)
+        assertEquals("", TripFile.summarize(listOf(back)).wheelName)
+    }
+
+    @Test
+    fun speedCalibrationFromGps() {
+        // Like Sean's V9 ride: the wheel reads about 10 % high.
+        val pts = (0 until 200).map { i ->
+            TripPoint(timeMs = i * 1000L, wheelSpeedKmh = 30.0, gpsSpeedKmh = 27.36, accuracyM = 4.0, wheelName = "V9")
+        }
+        val s = TripFile.summarize(pts)
+        assertEquals(0.912, s.speedCalibration, 0.001)
+        assertEquals(200, s.calibrationSeconds)
+    }
+
+    @Test
+    fun calibrationUsesUncorrectedWheelSpeed() {
+        // Speed already corrected by 0.912 when recorded: the measurement must still be about 0.912.
+        val pts = (0 until 200).map { i ->
+            TripPoint(timeMs = i * 1000L, wheelSpeedKmh = 27.36, gpsSpeedKmh = 27.36, accuracyM = 4.0, speedFactor = 0.912)
+        }
+        assertEquals(0.912, TripFile.summarize(pts).speedCalibration, 0.001)
+    }
+
+    @Test
+    fun calibrationIgnoresPoorGpsAndSlowSpeeds() {
+        val pts = listOf(
+            TripPoint(timeMs = 0, wheelSpeedKmh = 30.0, gpsSpeedKmh = 20.0, accuracyM = 25.0), // poor fix
+            TripPoint(timeMs = 1000, wheelSpeedKmh = 8.0, gpsSpeedKmh = 6.0, accuracyM = 3.0), // too slow
+        )
+        assertEquals(0, TripFile.summarize(pts).calibrationSeconds)
+    }
 }

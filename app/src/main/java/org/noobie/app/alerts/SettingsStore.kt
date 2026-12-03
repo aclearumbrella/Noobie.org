@@ -38,7 +38,7 @@ object SettingsStore {
             speedAlertKmh = speedKmh,
             reportEveryDistance = prefs.getFloat(KEY_REPORT, 1f).toDouble(),
             reportEverySec = prefs.getInt(KEY_REPORT_SEC, 60),
-            powerAlarmPercent = prefs.getInt(KEY_POWER, 80),
+            powerAlarmPercent = DEFAULT_POWER_ALARM, // per wheel: see useWheel()
             tempAlarmC = tempC,
             gpsRoute = prefs.getBoolean(KEY_GPS, true),
             autoStartTrip = prefs.getBoolean(KEY_AUTO_TRIP, false),
@@ -50,8 +50,51 @@ object SettingsStore {
         )
     }
 
+    /**
+     * A wheel connected: load its own power alarm and speed correction.
+     * A wheel seen for the first time gets the default power alarm (80 %) and no correction yet.
+     */
+    fun useWheel(wheelName: String) {
+        val s = _settings.value
+        if (wheelName.isEmpty() || !::prefs.isInitialized) return
+        _settings.value = s.copy(
+            wheelName = wheelName,
+            powerAlarmPercent = prefs.getInt(wheelKey(wheelName, "power"), DEFAULT_POWER_ALARM),
+            speedCorrection = prefs.getBoolean(wheelKey(wheelName, "speedCorrection"), true),
+            speedFactor = prefs.getFloat(wheelKey(wheelName, "speedFactor"), 1f).toDouble(),
+            speedFactorSeconds = prefs.getInt(wheelKey(wheelName, "speedFactorSec"), 0),
+        )
+    }
+
+    /**
+     * After a ride: blend a new GPS measurement of this wheel's speed error into what was known.
+     * [measured] = real speed ÷ wheel speed; [seconds] = how many good GPS seconds it came from.
+     */
+    fun addSpeedCalibration(wheelName: String, measured: Double, seconds: Int) {
+        if (!::prefs.isInitialized || wheelName.isEmpty() || seconds <= 0) return
+        if (measured !in 0.7..1.3) return // not believable: ignore
+        val oldF = prefs.getFloat(wheelKey(wheelName, "speedFactor"), 1f).toDouble()
+        val oldN = prefs.getInt(wheelKey(wheelName, "speedFactorSec"), 0)
+        // Weighted average, capped so newer rides (new tyre, pressure) still count.
+        val keepN = minOf(oldN, MAX_CALIBRATION_WEIGHT)
+        val newF = (oldF * keepN + measured * seconds) / (keepN + seconds)
+        val newN = minOf(keepN + seconds, MAX_CALIBRATION_WEIGHT * 2)
+        prefs.edit()
+            .putFloat(wheelKey(wheelName, "speedFactor"), newF.toFloat())
+            .putInt(wheelKey(wheelName, "speedFactorSec"), newN)
+            .apply()
+        val s = _settings.value
+        if (s.wheelName == wheelName) _settings.value = s.copy(speedFactor = newF, speedFactorSeconds = newN)
+    }
+
     fun update(newSettings: AlertSettings) {
         _settings.value = newSettings
+        if (::prefs.isInitialized && newSettings.wheelName.isNotEmpty()) {
+            prefs.edit()
+                .putInt(wheelKey(newSettings.wheelName, "power"), newSettings.powerAlarmPercent)
+                .putBoolean(wheelKey(newSettings.wheelName, "speedCorrection"), newSettings.speedCorrection)
+                .apply()
+        }
         if (::prefs.isInitialized) {
             prefs.edit()
                 .putBoolean(KEY_VOICE, newSettings.voiceOn)
@@ -59,7 +102,6 @@ object SettingsStore {
                 .putFloat(KEY_SPEED_KMH, newSettings.speedAlertKmh.toFloat())
                 .putFloat(KEY_REPORT, newSettings.reportEveryDistance.toFloat())
                 .putInt(KEY_REPORT_SEC, newSettings.reportEverySec)
-                .putInt(KEY_POWER, newSettings.powerAlarmPercent)
                 .putFloat(KEY_TEMP_C, newSettings.tempAlarmC.toFloat())
                 .putBoolean(KEY_GPS, newSettings.gpsRoute)
                 .putBoolean(KEY_AUTO_TRIP, newSettings.autoStartTrip)
@@ -72,6 +114,11 @@ object SettingsStore {
         }
     }
 
+    private fun wheelKey(wheelName: String, what: String) = "wheel|$wheelName|$what"
+    private const val DEFAULT_POWER_ALARM = 80
+    /** Seconds of GPS a speed correction can weigh before newer rides take over. */
+    private const val MAX_CALIBRATION_WEIGHT = 3600
+
     private const val KEY_VOICE = "voice_on"
     private const val KEY_METRIC = "metric_units"
     private const val KEY_SPEED_OLD_MPH = "speed_alert_mph" // read once to convert, then unused
@@ -79,7 +126,6 @@ object SettingsStore {
     /** Same key as before: it now means miles OR km, whichever units are chosen. */
     private const val KEY_REPORT = "report_every_miles"
     private const val KEY_REPORT_SEC = "report_every_sec"
-    private const val KEY_POWER = "power_alarm_percent"
     private const val KEY_TEMP_OLD_F = "temp_alarm_f" // read once to convert, then unused
     private const val KEY_TEMP_C = "temp_alarm_c"
     private const val KEY_GPS = "gps_route"

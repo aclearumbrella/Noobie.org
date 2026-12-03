@@ -47,7 +47,26 @@ data class AlertSettings(
     val onlyWhenMoving: Boolean = true,
     /** Show the ride screen over the phone's lock screen. */
     val showOnLockScreen: Boolean = false,
-)
+
+    // ---- For the wheel that is connected now (saved per wheel) ----
+    /** Name of the wheel these per-wheel settings belong to; empty = no wheel yet. */
+    val wheelName: String = "",
+    /** Correct this wheel's speed and distance with its GPS-measured factor. */
+    val speedCorrection: Boolean = true,
+    /** Real speed ÷ wheel speed, measured from GPS on earlier rides (1.0 = not measured). */
+    val speedFactor: Double = 1.0,
+    /** How many GPS seconds the factor is based on (needs MIN_CALIBRATION_SECONDS). */
+    val speedFactorSeconds: Int = 0,
+) {
+    /** The factor actually used: only once measured well enough, and only if switched on. */
+    val effectiveSpeedFactor: Double
+        get() = if (speedCorrection && speedFactorSeconds >= MIN_CALIBRATION_SECONDS) speedFactor else 1.0
+
+    companion object {
+        /** About 2 minutes of good GPS while moving before a speed correction is trusted. */
+        const val MIN_CALIBRATION_SECONDS = 120
+    }
+}
 
 /**
  * Decides WHAT to say and WHEN. Pure Kotlin (no Android), so it is tested on any computer.
@@ -174,7 +193,14 @@ class RideAlerts {
                         limitIsMetric = m
                         out += Message(
                             "Preflight. Battery ${d.batteryPercent} percent. " +
-                                "Suggested tiltback ${hard.toInt()} ${Units.speedWords(m)}."
+                                if (d.speedFactor == 1.0) {
+                                    "Suggested tiltback ${hard.toInt()} ${Units.speedWords(m)}."
+                                } else {
+                                    // Speed is corrected, but the wheel's own app works in the wheel's
+                                    // (uncorrected) numbers: say both.
+                                    "Limit ${hard.toInt()} ${Units.speedWords(m)}. " +
+                                        "In the wheel app, tiltback ${wheelAppNumber(hard, d.speedFactor)}."
+                                }
                         )
                     }
                     mph < STOP_MPH -> {
@@ -183,7 +209,10 @@ class RideAlerts {
                             refreshedThisStop = true
                             if (hard != limit) {
                                 tripLimit = hard
-                                out += Message("Limit updated. Suggested tiltback ${hard.toInt()}.")
+                                out += Message(
+                                    if (d.speedFactor == 1.0) "Limit updated. Suggested tiltback ${hard.toInt()}."
+                                    else "Limit updated. ${hard.toInt()}. Wheel app tiltback ${wheelAppNumber(hard, d.speedFactor)}."
+                                )
                             }
                         }
                     }
@@ -313,6 +342,13 @@ class RideAlerts {
     }
 
     companion object {
+        /**
+         * A corrected (real) speed limit as the number to type into the wheel's own app,
+         * which uses the wheel's uncorrected speed. Rounded DOWN (the careful side).
+         */
+        fun wheelAppNumber(realLimit: Double, speedFactor: Double): Int =
+            floor(realLimit / speedFactor + 1e-6).toInt()
+
         const val MILES_PER_KM = 0.621371
         const val SPEED_REPEAT_MS = 3_000L
         const val POWER_REPEAT_MS = 2_000L

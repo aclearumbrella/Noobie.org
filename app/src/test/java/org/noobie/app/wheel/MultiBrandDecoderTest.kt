@@ -404,4 +404,39 @@ class MultiBrandDecoderTest {
     }
 
     private fun ByteArray.toHexString() = joinToString("") { String.format("%02X", it) }
+
+    @Test
+    fun impossibleVoltageIsIgnored() {
+        // A V9 once showed 37 V (20-cell pack, about 75 V) while parked: it must not reach Safe speed.
+        val d = InmotionV2Decoder("V9-E00055CC", clock = { 1000L })
+        feed(d, "aaaa11088201020c0101010095") // car type: V9
+        val good = "aaaa1457843e1e0c000000000000000000afffc30000000000ffffd7fe000000000600000000009a17191670178510a00f401f401fa00fa00f983a00000000cdc900ceb0cec8ceb03a6400000000004900000000000000000000003f"
+        feed(d, good)
+        assertEquals(77.42, d.data.voltage, 0.001)
+        // Same message with the voltage changed to 37.03 V (0x0E77) and the check byte fixed
+        val body = hex(good).copyOfRange(2, hex(good).size - 1)
+        body[3] = 0x77; body[4] = 0x0E
+        var x = 0
+        for (v in body) x = x xor (v.toInt() and 0xFF)
+        d.decode(byteArrayOf(0xAA.toByte(), 0xAA.toByte()) + body + byteArrayOf(x.toByte()))
+        assertEquals(77.42, d.data.voltage, 0.001)  // kept the last real voltage
+        assertFalse(d.data.voltageKnown)
+    }
+
+    @Test
+    fun correctedSpeedAndDistance() {
+        val w = WheelData(speedKmh = 40.0, tripKm = 10.0, totalKm = 100.0, topSpeedKmh = 41.0)
+        val c = w.corrected(0.912)
+        assertEquals(36.48, c.speedKmh, 1e-9)
+        assertEquals(9.12, c.tripKm, 1e-9)
+        assertEquals(0.912, c.speedFactor, 1e-9)
+        assertTrue(w.corrected(1.0) === w)
+    }
+
+    @Test
+    fun wheelAppNumberRoundsDown() {
+        // Real limit 23 mph on a wheel that reads 9.7 % high: set 25 in the wheel's own app
+        assertEquals(25, org.noobie.app.alerts.RideAlerts.wheelAppNumber(23.0, 0.912))
+        assertEquals(23, org.noobie.app.alerts.RideAlerts.wheelAppNumber(23.0, 1.0))
+    }
 }

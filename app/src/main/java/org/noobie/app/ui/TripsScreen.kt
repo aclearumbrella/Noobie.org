@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -151,12 +152,23 @@ private fun TripRow(trip: TripStore.SavedTrip, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(date(s.startMs.takeIf { it > 0 } ?: trip.file.lastModified()), color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            // Which wheel (trips recorded before Dec 3, 2026 don't know)
+            if (s.wheelName.isNotEmpty()) {
+                Text(s.wheelName, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
             Text(
-                duration(s.durationSec) + " · top " + speedText(s.topSpeedKmh, m) +
-                    batteryUsed(s) + if (s.hasRoute) "" else " · no route",
+                duration(s.durationSec) + " · top " + speedText(s.topSpeedKmh, m),
                 color = TextMuted, fontSize = 13.sp,
             )
+            val battery = batteryRange(s)
+            if (battery.isNotEmpty() || !s.hasRoute) {
+                Text(
+                    listOf(battery, if (s.hasRoute) "" else "no route").filter { it.isNotEmpty() }.joinToString(" · "),
+                    color = TextMuted, fontSize = 13.sp,
+                )
+            }
         }
+        Spacer(Modifier.width(12.dp))
         ValueWithUnit(fmt(Units.distance(s.distanceKm, m), 2), Units.distanceUnit(m), 22.sp)
     }
 }
@@ -211,6 +223,7 @@ private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, mo
         item {
             val m = settings.metric
             val rows = listOf(
+                "Wheel" to s.wheelName.ifEmpty { "not recorded" },
                 "Distance" to distanceText(s.distanceKm, m),
                 "GPS distance" to distanceText(s.gpsDistanceKm, m),
                 "Wheel distance" to distanceText(s.wheelDistanceKm, m),
@@ -221,6 +234,12 @@ private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, mo
                 "Battery" to (if (s.batteryStart != null) "${s.batteryStart} % → ${s.batteryEnd} %" else "—"),
                 "Highest load" to (s.maxLoad?.let { "$it %" } ?: "—"),
                 "Highest temperature" to (s.maxTempC?.let { tempText(it, m) } ?: "—"),
+                // How the wheel's speedometer compared with GPS on this ride
+                "Wheel speed vs GPS" to if (s.calibrationSeconds >= 60) {
+                    speedErrorText(s.speedCalibration) + " (${s.calibrationSeconds / 60} min of GPS)"
+                } else {
+                    "not enough GPS"
+                },
             )
             Panel(Modifier.fillMaxWidth()) {
                 rows.forEach { (label, value) ->
@@ -272,8 +291,19 @@ internal fun duration(seconds: Long): String {
 
 private fun date(ms: Long): String = SimpleDateFormat("EEE, MMM d · h:mm a", Locale.US).format(Date(ms))
 
-private fun batteryUsed(s: TripSummary): String {
+/** e.g. "Battery 96 → 55 %" */
+private fun batteryRange(s: TripSummary): String {
     val a = s.batteryStart ?: return ""
     val b = s.batteryEnd ?: return ""
-    return " · battery ${a - b} %"
+    return "Battery $a → $b %"
+}
+
+/** e.g. "wheel reads 9.7 % high" from real ÷ wheel = 0.912. */
+internal fun speedErrorText(realOverWheel: Double): String {
+    val pct = (1.0 / realOverWheel - 1.0) * 100.0
+    return when {
+        kotlin.math.abs(pct) < 0.5 -> "wheel reads right"
+        pct > 0 -> "wheel reads ${fmt(pct, 1)} % high"
+        else -> "wheel reads ${fmt(-pct, 1)} % low"
+    }
 }

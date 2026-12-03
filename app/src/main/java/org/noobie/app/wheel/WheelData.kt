@@ -72,7 +72,29 @@ data class WheelData(
     val modelSamples: Int = 0,
     /** Battery voltage at rest (updated when current is low). 0 = unknown. */
     val restVoltage: Double = 0.0,
+
+    /**
+     * Speed correction for this wheel (1.0 = none). Wheels' speedometers often read a few percent
+     * high (the V9 about 10 %). Measured from GPS on earlier rides; see SettingsStore.
+     * When it isn't 1.0, speed and distance in this snapshot are already corrected.
+     */
+    val speedFactor: Double = 1.0,
 ) {
+    /**
+     * This snapshot with speed and distance corrected to real-world values.
+     * The Safe speed model itself always learns from the wheel's own (uncorrected) numbers.
+     */
+    fun corrected(factor: Double): WheelData =
+        if (factor == 1.0) this
+        else copy(
+            speedKmh = speedKmh * factor,
+            topSpeedKmh = topSpeedKmh * factor,
+            avgSpeedKmh = avgSpeedKmh * factor,
+            tripKm = tripKm * factor,
+            totalKm = totalKm * factor,
+            speedFactor = factor,
+        )
+
     /**
      * Speed (km/h) where load would reach alarmPct under a firm push, at the battery's present level.
      * Null while the model is still learning.
@@ -80,6 +102,7 @@ data class WheelData(
     fun safeSpeedKmh(alarmPct: Int, pushA: Double = LoadModel.ASSUMED_PUSH_A): Double? =
         if (!modelReady) null
         else LoadModel(loadK, loadR, sagVPerA, modelSamples).safeSpeedKmh(restVoltage, alarmPct, pushA)
+            ?.let { it * speedFactor } // in the same (corrected) speed as the screen shows
 
     /** Power in watts = volts × amps. */
     val powerW: Double get() = voltage * currentA

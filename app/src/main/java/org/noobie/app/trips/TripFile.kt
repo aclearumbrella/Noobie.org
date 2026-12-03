@@ -27,6 +27,10 @@ data class TripPoint(
     val loadPct: Int? = null,
     val tempC: Double? = null,
     val wheelTotalKm: Double? = null,
+    /** Bluetooth name of the wheel (e.g. "V9-E00055CC"); null in trips from before Dec 3, 2026. */
+    val wheelName: String? = null,
+    /** Speed correction that was applied to wheel speed and distance in this row (1.0 = none). */
+    val speedFactor: Double? = null,
 ) {
     /** True when this point has a GPS position good enough to draw on a map. */
     val goodFix: Boolean
@@ -49,6 +53,12 @@ data class TripSummary(
     val maxTempC: Double? = null,
     val points: Int = 0,
     val routePoints: Int = 0,
+    /** Which wheel was ridden ("" = not recorded; trips from before Dec 3, 2026). */
+    val wheelName: String = "",
+    /** Real ÷ wheel speed measured from good GPS during this trip (1.0 = not enough GPS). */
+    val speedCalibration: Double = 1.0,
+    /** Seconds of good GPS the calibration is based on. */
+    val calibrationSeconds: Int = 0,
 ) {
     val durationSec: Long get() = max(0L, (endMs - startMs) / 1000)
     val avgRidingSpeedKmh: Double get() = if (ridingSec > 0) distanceKm / (ridingSec / 3600.0) else 0.0
@@ -74,6 +84,9 @@ class TripAccumulator {
     private var maxTemp: Double? = null
     private var count = 0
     private var routeCount = 0
+    private var wheelName = ""
+    /** Real ÷ wheel speed, one per second of good GPS while moving steadily. */
+    private val speedRatios = ArrayList<Double>()
 
     /** Returns true if this point added a new spot to the route (for live map drawing). */
     fun add(p: TripPoint): Boolean {
@@ -100,6 +113,16 @@ class TripAccumulator {
         }
         p.loadPct?.let { maxLoad = max(maxLoad ?: it, it) }
         p.tempC?.let { maxTemp = max(maxTemp ?: it, it) }
+        p.wheelName?.takeIf { it.isNotEmpty() }?.let { wheelName = it }
+
+        // Speed calibration: compare GPS speed with the wheel's own (uncorrected) speed.
+        val gps = p.gpsSpeedKmh
+        val wheel = p.wheelSpeedKmh?.let { it / (p.speedFactor ?: 1.0) }
+        if (gps != null && wheel != null && wheel > CAL_MIN_KMH && gps > CAL_MIN_KMH * 0.6 &&
+            (p.accuracyM ?: 99.0) <= CAL_MAX_ACCURACY_M
+        ) {
+            speedRatios.add(gps / wheel)
+        }
 
         // GPS distance with a jitter filter: only count moves of 5 m or more.
         if (!p.goodFix) return false
@@ -135,7 +158,17 @@ class TripAccumulator {
             maxTempC = maxTemp,
             points = count,
             routePoints = routeCount,
+            wheelName = wheelName,
+            speedCalibration = if (speedRatios.isEmpty()) 1.0 else speedRatios.sorted()[speedRatios.size / 2],
+            calibrationSeconds = speedRatios.size,
         )
+    }
+
+    companion object {
+        /** Only compare speeds above this (km/h): GPS speed is poor when slow. */
+        const val CAL_MIN_KMH = 12.0
+        /** Only use GPS fixes this accurate (metres). */
+        const val CAL_MAX_ACCURACY_M = 10.0
     }
 }
 
@@ -146,7 +179,7 @@ class TripAccumulator {
 object TripFile {
     const val HEADER =
         "time_ms,lat,lon,alt_m,gps_speed_kmh,gps_accuracy_m,wheel_speed_kmh," +
-            "battery_pct,voltage_v,current_a,load_pct,temp_c,wheel_total_km"
+            "battery_pct,voltage_v,current_a,load_pct,temp_c,wheel_total_km,wheel,speed_factor"
 
     const val MAX_ACCURACY_M = 30.0
     const val MIN_MOVE_M = 5.0
@@ -157,6 +190,7 @@ object TripFile {
         f(p.lat, 6), f(p.lon, 6), f(p.altM, 1), f(p.gpsSpeedKmh, 2), f(p.accuracyM, 1),
         f(p.wheelSpeedKmh, 2), p.batteryPct?.toString() ?: "", f(p.voltage, 2), f(p.currentA, 2),
         p.loadPct?.toString() ?: "", f(p.tempC, 2), f(p.wheelTotalKm, 3),
+        p.wheelName?.replace(",", " ") ?: "", f(p.speedFactor, 4),
     ).joinToString(",")
 
     fun parse(lines: List<String>): List<TripPoint> =
@@ -174,6 +208,8 @@ object TripFile {
                     voltage = c[8].toDoubleOrNull(), currentA = c[9].toDoubleOrNull(),
                     loadPct = c[10].toIntOrNull(), tempC = c[11].toDoubleOrNull(),
                     wheelTotalKm = c[12].toDoubleOrNull(),
+                    wheelName = c.getOrNull(13)?.takeIf { it.isNotEmpty() },
+                    speedFactor = c.getOrNull(14)?.toDoubleOrNull(),
                 )
             }
             .toList()

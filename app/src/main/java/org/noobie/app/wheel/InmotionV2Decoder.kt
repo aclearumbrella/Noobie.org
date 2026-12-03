@@ -124,7 +124,9 @@ class InmotionV2Decoder(
         data = tracker.apply(
             data, voltage = r.voltage, speedKmh = r.speedKmh, currentA = r.currentA,
             temperatureC = r.tempC, batteryPercent = r.battery, loadPercent = r.pwm.coerceIn(0, 100),
+            minPlausibleVoltage = m.cells * MIN_CELL_VOLTS,
         ).copy(
+            voltageKnown = r.voltage >= m.cells * MIN_CELL_VOLTS,
             tripKm = r.tripKm,
             temperature2C = r.temp2C,
             wheelSpeedLimitKmh = r.speedLimitKmh,
@@ -301,6 +303,8 @@ class InmotionV2Decoder(
         const val CMD_REALTIME = 0x04
         const val CMD_TOTAL_STATS = 0x11
         const val ASK_EVERY_MS = 200L
+        /** Below 2.8 V per cell a reading can't be real (the wheel would have shut down long before). */
+        const val MIN_CELL_VOLTS = 2.8
     }
 }
 

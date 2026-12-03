@@ -159,6 +159,9 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        // ---- This wheel's own settings ----
+        item { ThisWheelPanel() }
+
         // ---- Voice and alerts ----
         item { VoicePanel() }
 
@@ -297,7 +300,8 @@ private fun VoicePanel() {
         Spacer(Modifier.height(8.dp))
         StepperRow(
             title = "Power alarm",
-            subtitle = "Warns before the motor runs out of power (cut-out risk). Load % = 100 − safety margin.",
+            subtitle = "Warns before the motor runs out of power (cut-out risk). Load % = 100 − safety margin. " +
+                if (settings.wheelName.isNotEmpty()) "Saved for ${settings.wheelName} only." else "Each wheel keeps its own.",
             value = if (settings.powerAlarmPercent == 0) "Off" else "${settings.powerAlarmPercent} %",
             onMinus = {
                 val next = settings.powerAlarmPercent - 5
@@ -472,6 +476,31 @@ private fun TripSettingsPanel() {
             subtitle = "Start recording when the wheel connects",
             checked = settings.autoStartTrip,
             onChange = { SettingsStore.update(settings.copy(autoStartTrip = it)) },
+        )
+    }
+}
+
+/** Settings saved for the connected wheel only: speed correction (the power alarm is in Voice). */
+@Composable
+private fun ThisWheelPanel() {
+    val settings by SettingsStore.settings.collectAsState()
+    if (settings.wheelName.isEmpty()) return
+    Panel(Modifier.fillMaxWidth()) {
+        Label("THIS WHEEL · ${settings.wheelName}")
+        Spacer(Modifier.height(4.dp))
+        val measured = settings.speedFactorSeconds >= AlertSettings.MIN_CALIBRATION_SECONDS
+        SwitchRow(
+            title = "Correct speed and distance with GPS",
+            subtitle = if (measured) {
+                "Measured on your rides: ${speedErrorText(settings.speedFactor)} " +
+                    "(${settings.speedFactorSeconds / 60} min of GPS). " +
+                    "Speed, distance, alarms and limits use the corrected numbers."
+            } else {
+                "Not measured yet. Ride with GPS on (a trip of a few minutes above 8 mph) " +
+                    "and Noobie measures it by itself."
+            },
+            checked = settings.speedCorrection,
+            onChange = { SettingsStore.update(settings.copy(speedCorrection = it)) },
         )
     }
 }

@@ -228,6 +228,8 @@ object WheelLink {
         clearLog()
         targetAddress = device.address
         targetName = device.name
+        // This wheel's own power alarm and speed correction.
+        SettingsStore.useWheel(device.name)
         userWantsConnection = true
         _wheelData.value = null
         decoder = null // picked once the wheel's data channel is found (see subscribe)
@@ -462,7 +464,12 @@ object WheelLink {
 
     private fun onData(value: ByteArray) {
         _packetCount.value = _packetCount.value + 1
-        decoder?.let { if (it.decode(value)) _wheelData.value = it.data }
+        decoder?.let {
+            if (it.decode(value)) {
+                // Speed and distance corrected with this wheel's GPS-measured factor (1.0 = none).
+                _wheelData.value = it.data.corrected(SettingsStore.settings.value.effectiveSpeedFactor)
+            }
+        }
         // A short label so the log is easier to read.
         val kind = when {
             value.size >= 17 && value[0] == 0xAA.toByte() && value[1] == 0x55.toByte() ->

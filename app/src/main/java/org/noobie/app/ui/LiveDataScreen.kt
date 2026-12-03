@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.ui.theme.Warning
+import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.wheel.Units
 import org.noobie.app.wheel.WheelData
 import kotlin.math.floor
@@ -54,8 +55,14 @@ fun LiveDataScreen(
                 // The other unit is rounded DOWN, so a tiltback set in that unit is never above the limit.
                 val mph = floor(Units.kmhToMph(it) + 1e-6).toInt()
                 val kmh = floor(it + 1e-6).toInt()
-                if (m) "$kmh km/h · $mph mph" else "$mph mph · $kmh km/h"
+                if (d.speedFactor != 1.0) {
+                    // Speed is corrected; the wheel's own app uses the wheel's uncorrected speed.
+                    val shown = if (m) "$kmh km/h" else "$mph mph"
+                    val app = RideAlerts.wheelAppNumber(Units.speed(it, m), d.speedFactor)
+                    "$shown · wheel app: $app"
+                } else if (m) "$kmh km/h · $mph mph" else "$mph mph · $kmh km/h"
             } ?: "—"),
+            "Speed correction" to if (d.speedFactor != 1.0) "on · ${speedErrorText(d.speedFactor)}" else "off",
             "Safe speed now (live)" to (safeKmh?.let { speedText(it, m) } ?: if (d.isReal) "learning…" else "—"),
             "Safe speed model" to when {
                 d.modelReady -> "learned · ${d.modelSamples} samples"
