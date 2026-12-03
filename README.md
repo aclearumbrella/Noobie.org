@@ -16,6 +16,18 @@ Big, easy-to-read numbers, voice alerts you can hear with the phone in your pock
 
 **Before you ride with it:** keep your wheel's own alarms and tiltback turned on, and don't rely on Noobie's alarms or speed estimates yet. Then tell us how it went with the [feedback form](https://aclearumbrella.github.io/Noobie.org/#feedback), including which wheel you ride.
 
+### Phone settings for riding
+
+Android can switch GPS off for apps when the screen is off, which leaves gaps in your route. Do this once on the phone you ride with (names are from Samsung phones; other phones are similar):
+
+1. Open phone **Settings** → **Apps** → **Noobie**.
+2. Tap **Battery** → choose **Unrestricted**.
+3. Go back, tap **Permissions** → **Location** → choose **Allow all the time**, and make sure **Use precise location** is on.
+4. In **Settings** → **Battery** (or **Device care** → **Battery**) → **Background usage limits**: make sure Noobie is *not* in "Sleeping apps" or "Deep sleeping apps".
+5. Keep **Power saving** off while riding (it can turn GPS down).
+
+If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lost" (and "GPS back" when it returns). The wheel's own numbers keep recording either way.
+
 ## Features
 
 - **Ride screen:** large speed readout, battery, voltage, temperature, current, power and trip distance, on a dark theme. Fits phones with large system fonts (e.g. Samsung).
@@ -26,7 +38,7 @@ Big, easy-to-read numbers, voice alerts you can hear with the phone in your pock
 - **Steady battery reading:** while riding, battery % only counts down and is smoothed, so it doesn't bounce when you accelerate or brake. When you stop, it shows the real value.
 - **Touch lock:** one tap locks the screen against gloves, pockets and rain; hold the bottom bar to unlock. Optional: show the ride screen over the phone's lock screen.
 - **US or metric units:** mph, miles and °F, or km/h, km and °C.
-- **Trips:** GPS route recording, on by default. Trips can be exported as CSV or GPX.
+- **Trips:** GPS route recording, on by default, grouped by wheel when you ride more than one. Each trip shows wheel distance next to GPS distance, and a GPS speed check that can correct a wheel's speedometer (saved per wheel). Trips can be exported as CSV or GPX.
 - **Maps:** a street map with your route, or a simple route view that works offline.
 - **Live data and diagnostics:** every value the wheel reports, plus a connection log.
 - **Runs in the background:** a foreground service keeps the connection, alarms and recording going with the screen off.
@@ -65,7 +77,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (82 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (98 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```
