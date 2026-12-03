@@ -85,6 +85,11 @@ class TripAccumulator {
     private var count = 0
     private var routeCount = 0
     private var wheelName = ""
+    // Free spin: the tyre spinning in the air (wheel lifted with the power on).
+    private var prevWheelSpeed: Double? = null
+    private var prevWheelMs = 0L
+    private var spinning = false
+    private var spinKm = 0.0
     /** Real ÷ wheel speed, one per second of good GPS while moving steadily. */
     private val speedRatios = ArrayList<Double>()
 
@@ -95,23 +100,36 @@ class TripAccumulator {
         val prev = last
         last = p
 
+        // Free spin: no rider can gain 15 km/h in a second, but a lifted tyre can (Dec 3, 2026:
+        // 0 → 52 km/h in 1 s while parked, load 100 %). Those seconds don't count for top speed,
+        // highest load, riding time or distance. It ends when the tyre slows below 5 km/h.
+        p.wheelSpeedKmh?.let { sp ->
+            val ps = prevWheelSpeed
+            if (ps != null && p.timeMs - prevWheelMs <= 2_500L && sp - ps > TripFile.SPIN_JUMP_KMH) spinning = true
+            if (sp < TripFile.SPIN_END_KMH) spinning = false
+            prevWheelSpeed = sp
+            prevWheelMs = p.timeMs
+        }
+
         // Riding time: seconds while moving faster than 3 km/h (gaps over 5 s don't count).
         val speed = p.wheelSpeedKmh ?: p.gpsSpeedKmh ?: 0.0
-        if (prev != null) {
+        if (prev != null && !spinning) {
             val dt = min(p.timeMs - prev.timeMs, 5_000L)
             if (dt > 0 && speed > TripFile.MOVING_KMH) ridingMs += dt
         }
-        top = max(top, speed)
+        if (!spinning) top = max(top, speed)
 
         p.wheelTotalKm?.let {
             if (firstWheelKm == null) firstWheelKm = it
+            val before = lastWheelKm
+            if (spinning && before != null && it > before) spinKm += it - before
             lastWheelKm = it
         }
         p.batteryPct?.let {
             if (batteryStart == null) batteryStart = it
             batteryEnd = it
         }
-        p.loadPct?.let { maxLoad = max(maxLoad ?: it, it) }
+        if (!spinning) p.loadPct?.let { maxLoad = max(maxLoad ?: it, it) }
         p.tempC?.let { maxTemp = max(maxTemp ?: it, it) }
         p.wheelName?.takeIf { it.isNotEmpty() }?.let { wheelName = it }
 
@@ -132,6 +150,13 @@ class TripAccumulator {
             routeCount++
             return true
         }
+        // GPS dropped out for a while: start a new piece instead of a straight line across the gap
+        // (Dec 3, 2026: a 30-minute gap was counted as one 0.46 mi jump).
+        if (p.timeMs - fix.timeMs > TripFile.GPS_GAP_MS) {
+            lastFix = p
+            routeCount++
+            return true
+        }
         val km = TripFile.haversineKm(fix.lat!!, fix.lon!!, p.lat!!, p.lon!!)
         if (km * 1000 >= TripFile.MIN_MOVE_M) {
             gpsKm += km
@@ -143,7 +168,7 @@ class TripAccumulator {
     }
 
     fun summary(): TripSummary {
-        val wheelKm = max(0.0, (lastWheelKm ?: 0.0) - (firstWheelKm ?: 0.0))
+        val wheelKm = max(0.0, (lastWheelKm ?: 0.0) - (firstWheelKm ?: 0.0) - spinKm)
         return TripSummary(
             startMs = first?.timeMs ?: 0,
             endMs = last?.timeMs ?: 0,
@@ -184,6 +209,12 @@ object TripFile {
     const val MAX_ACCURACY_M = 30.0
     const val MIN_MOVE_M = 5.0
     const val MOVING_KMH = 3.0
+    /** A wheel-speed rise bigger than this (km/h) within a second = tyre spinning in the air. */
+    const val SPIN_JUMP_KMH = 15.0
+    /** A free spin is over once the tyre is below this (km/h). */
+    const val SPIN_END_KMH = 5.0
+    /** No GPS distance is counted across a gap longer than this (ms). */
+    const val GPS_GAP_MS = 10_000L
 
     fun row(p: TripPoint): String = listOf(
         p.timeMs.toString(),

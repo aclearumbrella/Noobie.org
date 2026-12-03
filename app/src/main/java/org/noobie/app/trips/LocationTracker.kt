@@ -28,11 +28,15 @@ object LocationTracker {
     private var manager: LocationManager? = null
     var running = false
         private set
+    /** When the last fix arrived (phone clock), or when GPS was started if none yet. */
+    @Volatile private var lastFixMs = 0L
+    private var lastRestartMs = 0L
 
     // All four methods written out: older Android (8-10) has no defaults for them.
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             _location.value = location
+            lastFixMs = System.currentTimeMillis()
         }
 
         override fun onProviderEnabled(provider: String) {}
@@ -59,8 +63,32 @@ object LocationTracker {
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
         manager = lm
         running = true
+        lastFixMs = System.currentTimeMillis()
+        lastRestartMs = lastFixMs
         return true
     }
+
+    /** Milliseconds since the last GPS fix (0 when GPS isn't running). */
+    fun fixAgeMs(nowMs: Long): Long = if (running) nowMs - lastFixMs else 0L
+
+    /**
+     * Call about once a second while recording. If no fix has arrived for 20 s, ask Android
+     * again (at most every 30 s): some phones quietly stop GPS updates when the screen is off.
+     */
+    fun keepAlive(nowMs: Long) {
+        val lm = manager ?: return
+        if (!running || nowMs - lastFixMs < STALE_MS || nowMs - lastRestartMs < RESTART_EVERY_MS) return
+        lastRestartMs = nowMs
+        try {
+            lm.removeUpdates(listener)
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
+        } catch (_: Exception) {
+            // Permission taken away mid-ride, or GPS switched off: nothing more we can do.
+        }
+    }
+
+    private const val STALE_MS = 20_000L
+    private const val RESTART_EVERY_MS = 30_000L
 
     fun stop() {
         manager?.removeUpdates(listener)

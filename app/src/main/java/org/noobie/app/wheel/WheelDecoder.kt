@@ -102,10 +102,15 @@ class LiveTracker(
         //  - Stopped: a trusted reading is shown as it is (the voltage is at rest).
         //  - Riding: trusted readings are smoothed over about 30 s, and the number can only go DOWN.
         //    It can go back up after you stop (e.g. it recovered, or you're charging).
-        val dt = if (haveLastLiveForBattery) min((now - lastBatteryMs) / 1000.0, 5.0) else 0.0
-        lastBatteryMs = now
-        haveLastLiveForBattery = true
         val trusted = currentA < STEADY_CURRENT_A && currentA > -REGEN_IGNORE_A
+        // Time since the last TRUSTED reading: only 1 reading in 6 or so is trusted while riding, so
+        // counting every reading made the 30 s smoothing act like 3 minutes (seen Dec 3, 2026: the
+        // screen ran 5-10 points high, then dropped 9 points at once when stopping).
+        val dt = if (haveLastLiveForBattery) min((now - lastBatteryMs) / 1000.0, SMOOTH_SECONDS) else 0.0
+        if (trusted) {
+            lastBatteryMs = now
+            haveLastLiveForBattery = true
+        }
         when {
             steadyBattery < 0 -> {
                 steadyBattery = batteryPercent

@@ -54,6 +54,8 @@ class RideService : Service() {
     private var lastNotificationMs = 0L
     private var lastRecordMs = 0L
     private var wasFresh = false
+    /** "GPS signal lost" was said and GPS hasn't come back yet. */
+    private var gpsLostSaid = false
     private var idleSinceMs = 0L
     private var lastModelSaveMs = 0L
 
@@ -114,6 +116,7 @@ class RideService : Service() {
         val now = System.currentTimeMillis()
         TripRecorder.start(TripStore.dir(this), now)
         lastRecordMs = 0L
+        gpsLostSaid = false
         // A new trip gets a fresh preflight limit with the latest battery reading.
         alerts.resetPreflight()
         val gpsWanted = SettingsStore.settings.value.gpsRoute
@@ -163,6 +166,20 @@ class RideService : Service() {
         // Voice alerts
         alerts.evaluate(now, data, fresh, phoneBattery(), settings)
             .forEach { Voice.speak(it.text, it.urgent) }
+
+        // GPS watch while recording: retry when fixes stop, and tell the rider once.
+        if (recording && LocationTracker.running) {
+            LocationTracker.keepAlive(now)
+            val gpsAge = LocationTracker.fixAgeMs(now)
+            val moving = fresh && (data?.speedKmh ?: 0.0) > 8.0
+            if (!gpsLostSaid && moving && gpsAge > GPS_LOST_MS) {
+                gpsLostSaid = true
+                if (settings.voiceOn) Voice.speak("GPS signal lost. Still recording the wheel.")
+            } else if (gpsLostSaid && gpsAge < 3_000) {
+                gpsLostSaid = false
+                if (settings.voiceOn) Voice.speak("GPS back.")
+            }
+        }
         RideState.setTripLimit(if (settings.preflightLimit) alerts.tripLimitKmh else null)
 
         // Trip recording: one row per second
@@ -278,6 +295,8 @@ class RideService : Service() {
     companion object {
         private const val CHANNEL_ID = "riding"
         private const val NOTIFICATION_ID = 1
+        /** Say "GPS signal lost" after this long without a fix while riding. */
+        private const val GPS_LOST_MS = 30_000L
         private const val ACTION_START_TRIP = "org.noobie.app.START_TRIP"
         private const val ACTION_STOP_TRIP = "org.noobie.app.STOP_TRIP"
 

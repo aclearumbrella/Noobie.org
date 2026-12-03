@@ -143,4 +143,46 @@ class TripFileTest {
         )
         assertEquals(0, TripFile.summarize(pts).calibrationSeconds)
     }
+
+    @Test
+    fun freeSpinDoesNotCountForTopSpeedLoadOrDistance() {
+        // Dec 3, 2026: parked, then the lifted tyre spun 0 → 52 km/h in a second (load 100 %).
+        var t = 5_000_000L
+        var km = 100.0
+        val pts = ArrayList<TripPoint>()
+        fun add(speed: Double, load: Int) {
+            km += speed / 3600.0
+            pts.add(TripPoint(timeMs = t, wheelSpeedKmh = speed, loadPct = load, wheelTotalKm = km))
+            t += 1000
+        }
+        repeat(60) { add(30.0, 55) }                 // a real minute of riding
+        repeat(5) { add(0.0, 0) }                    // parked
+        // Speed and load exactly as recorded (the first tick, 6.3 km/h at 41 %, is before the jump)
+        listOf(6.3 to 41, 43.6 to 90, 51.8 to 100, 52.2 to 100, 51.9 to 100, 42.2 to 0, 26.2 to 0, 0.1 to 0)
+            .forEach { (sp, load) -> add(sp, load) }
+        repeat(5) { add(0.0, 0) }
+        val s = TripFile.summarize(pts)
+        assertEquals(30.0, s.topSpeedKmh, 0.01)
+        assertEquals(55, s.maxLoad)
+        assertEquals(0.5, s.wheelDistanceKm, 0.02)   // 60 s at 30 km/h, without the spin
+    }
+
+    @Test
+    fun hardRealAccelerationIsNotASpin() {
+        // Strongest real launch on Dec 3: about 5 km/h per second.
+        val pts = (0..10).map { i -> TripPoint(timeMs = 1_000L * i, wheelSpeedKmh = 5.0 * i, loadPct = 40 + i) }
+        val s = TripFile.summarize(pts)
+        assertEquals(50.0, s.topSpeedKmh, 0.01)
+        assertEquals(50, s.maxLoad)
+    }
+
+    @Test
+    fun noGpsDistanceAcrossALongGap() {
+        // Fix, then 30 minutes with no GPS, then a fix 740 m away: not a 740 m ride.
+        val a = TripPoint(timeMs = 0L, lat = 42.480881, lon = -88.079469, accuracyM = 3.8)
+        val b = TripPoint(timeMs = 1_800_000L, lat = 42.482201, lon = -88.089395, accuracyM = 3.8)
+        val s = TripFile.summarize(listOf(a, b))
+        assertEquals(0.0, s.gpsDistanceKm, 0.0001)
+        assertEquals(2, s.routePoints)
+    }
 }

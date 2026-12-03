@@ -137,6 +137,21 @@ class KingSongDecoderTest {
         assertEquals(91, d.data.batteryPercent)
     }
 
+    @Test
+    fun batteryFollowsTrustedReadingsWithinAboutAMinute() {
+        // Dec 3, 2026: only 1 reading in 6 is trusted while riding. The shown % must still follow
+        // within about a minute of riding, not run 5-10 points high and drop all at once at a stop.
+        var now = 0L
+        val d = KingSongDecoder("KSN-S18Pro+--5909", clock = { now })
+        d.decode(live(voltage = 79.70, current = 0.0, speedKmh = 0.0))   // parked: 86 %
+        assertEquals(86, d.data.batteryPercent)
+        repeat(20) {                                                     // 2 minutes of riding
+            repeat(5) { now += 1000; d.decode(live(voltage = 76.00, current = 12.0, speedKmh = 30.0)) }
+            now += 1000; d.decode(live(voltage = 77.60, current = 1.0, speedKmh = 30.0)) // trusted: 76 %
+        }
+        assertTrue(d.data.batteryPercent <= 78)
+    }
+
     /** Builds a KingSong A9 live packet. */
     private fun live(voltage: Double, current: Double, speedKmh: Double = 0.0): ByteArray {
         val p = ByteArray(20)
