@@ -3,6 +3,7 @@ package org.noobie.app.wheel
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * One wheel brand's data format. Each brand has its own decoder:
@@ -44,10 +45,14 @@ class LiveTracker(
 ) {
     private var lastLiveMs = 0L
     private var haveLastLive = false
+    private var lastBatteryMs = 0L
+    private var haveLastLiveForBattery = false
     private var movingSeconds = 0.0
     private var movingKm = 0.0
     private var steadyBattery = -1
     private var steadyVoltage = -1.0
+    /** Smoothed battery % while riding (follows the trusted readings over about half a minute). */
+    private var smoothBattery = -1.0
 
     /**
      * Apply one live reading. [batteryPercent] is what the wheel or voltage says right now
@@ -77,11 +82,33 @@ class LiveTracker(
         lastLiveMs = now
         haveLastLive = true
 
-        // Voltage sags under load, which makes battery % dip while accelerating.
-        // Only trust it when current is low (stopped, coasting); otherwise keep the last steady value.
-        if (steadyBattery < 0 || abs(currentA) < STEADY_CURRENT_A) {
-            steadyBattery = batteryPercent
-            steadyVoltage = voltage
+        // Battery % the rider sees. Voltage sags under load (battery seems lower) and rises when
+        // braking (regen, battery seems higher), so a raw reading bounces 3–4 points while riding.
+        //  - Only readings with little current are trusted (not pulling hard, not braking).
+        //  - Stopped: a trusted reading is shown as it is (the voltage is at rest).
+        //  - Riding: trusted readings are smoothed over about 30 s, and the number can only go DOWN.
+        //    It can go back up after you stop (e.g. it recovered, or you're charging).
+        val dt = if (haveLastLiveForBattery) min((now - lastBatteryMs) / 1000.0, 5.0) else 0.0
+        lastBatteryMs = now
+        haveLastLiveForBattery = true
+        val trusted = currentA < STEADY_CURRENT_A && currentA > -REGEN_IGNORE_A
+        when {
+            steadyBattery < 0 -> {
+                steadyBattery = batteryPercent
+                smoothBattery = batteryPercent.toDouble()
+                steadyVoltage = voltage
+            }
+            !trusted -> Unit // keep the last steady value
+            speed < STOPPED_KMH -> {
+                steadyBattery = batteryPercent
+                smoothBattery = batteryPercent.toDouble()
+                steadyVoltage = voltage
+            }
+            else -> {
+                smoothBattery += (batteryPercent - smoothBattery) * (dt / (SMOOTH_SECONDS + dt))
+                steadyBattery = min(steadyBattery, smoothBattery.roundToInt())
+                steadyVoltage = voltage
+            }
         }
         model.update(speed, currentA, voltage, loadPercent)
         return d.copy(
@@ -108,6 +135,12 @@ class LiveTracker(
     companion object {
         /** Battery % is only updated when the current is below this (amps). */
         const val STEADY_CURRENT_A = 2.0
+        /** Braking (regen) above this many amps pushes voltage up: not trusted for battery %. */
+        const val REGEN_IGNORE_A = 0.5
+        /** Below this speed (km/h) the wheel counts as stopped. */
+        const val STOPPED_KMH = 1.0
+        /** While riding, battery % follows trusted readings over about this many seconds. */
+        const val SMOOTH_SECONDS = 30.0
     }
 }
 

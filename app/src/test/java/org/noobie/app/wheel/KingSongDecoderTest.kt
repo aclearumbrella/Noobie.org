@@ -117,14 +117,36 @@ class KingSongDecoderTest {
         assertEquals(56, d.data.batteryPercent)
     }
 
+    @Test
+    fun batteryOnlyCountsDownWhileRiding() {
+        // From Sean's Dec 2 ride: braking (regen) and coasting made the old battery % bounce 3–4 points.
+        var now = 0L
+        val d = KingSongDecoder("KSN-S18Pro+--5909", clock = { now })
+        d.decode(live(voltage = 80.40, current = 0.0, speedKmh = 30.0))  // 89 %
+        assertEquals(89, d.data.batteryPercent)
+        now += 1000
+        d.decode(live(voltage = 81.20, current = -2.1, speedKmh = 30.0)) // braking: voltage jumps up
+        assertEquals(89, d.data.batteryPercent)                          // not trusted, no jump up
+        repeat(60) {                                                     // a minute of coasting a bit higher
+            now += 1000
+            d.decode(live(voltage = 80.80, current = 1.0, speedKmh = 30.0))
+        }
+        assertEquals(89, d.data.batteryPercent)                          // riding: never goes up
+        now += 1000
+        d.decode(live(voltage = 80.80, current = 0.0, speedKmh = 0.0))   // stopped: shows the real value
+        assertEquals(91, d.data.batteryPercent)
+    }
+
     /** Builds a KingSong A9 live packet. */
-    private fun live(voltage: Double, current: Double): ByteArray {
+    private fun live(voltage: Double, current: Double, speedKmh: Double = 0.0): ByteArray {
         val p = ByteArray(20)
         p[0] = 0xAA.toByte(); p[1] = 0x55
         val v = Math.round(voltage * 100).toInt()
         p[2] = (v and 0xFF).toByte(); p[3] = (v shr 8).toByte()
         // total distance 98.952 km = 98952 m: high word first, each word low byte first
         p[6] = 0x01; p[7] = 0x00; p[8] = (98952 and 0xFF).toByte(); p[9] = ((98952 shr 8) and 0xFF).toByte()
+        val sp = Math.round(speedKmh * 100).toInt()
+        p[4] = (sp and 0xFF).toByte(); p[5] = (sp shr 8).toByte()
         val c = Math.round(current * 100).toInt()
         p[10] = (c and 0xFF).toByte(); p[11] = (c shr 8).toByte()
         p[12] = 0x58; p[13] = 0x02 // 6.00 °C
