@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +178,8 @@ private fun TripRow(trip: TripStore.SavedTrip, onClick: () -> Unit) {
 private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmCalibration by remember { mutableStateOf(false) }
+    var usedCalibration by remember(file) { mutableStateOf(false) }
     val settings by SettingsStore.settings.collectAsState()
     val points by produceState<List<TripPoint>>(emptyList(), file) {
         value = withContext(Dispatchers.IO) { TripStore.points(file) }
@@ -236,7 +239,7 @@ private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, mo
                 "Highest temperature" to (s.maxTempC?.let { tempText(it, m) } ?: "—"),
                 // How the wheel's speedometer compared with GPS on this ride
                 "Wheel speed vs GPS" to if (s.calibrationSeconds >= 60) {
-                    speedErrorText(s.speedCalibration) + " (${s.calibrationSeconds / 60} min of GPS)"
+                    speedErrorText(s.speedCalibration).removePrefix("wheel reads ") + " (${s.calibrationSeconds / 60} min GPS)"
                 } else {
                     "not enough GPS"
                 },
@@ -249,20 +252,68 @@ private fun TripDetail(file: File, onBack: () -> Unit, onDeleted: () -> Unit, mo
                             .padding(vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(label, color = TextMuted, fontSize = 15.sp)
-                        Text(value, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        // Label and value each get their own space, so long values wrap instead of colliding.
+                        Text(label, color = TextMuted, fontSize = 15.sp, modifier = Modifier.weight(0.45f).padding(end = 12.dp))
+                        Text(
+                            value, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End, modifier = Modifier.weight(0.55f),
+                        )
+                    }
+                }
+            }
+        }
+        // Use this trip's GPS speed check for the connected wheel (helps trips recorded before wheel names were saved).
+        val wheel = settings.wheelName
+        if (s.calibrationSeconds >= 60 && wheel.isNotEmpty() && (s.wheelName.isEmpty() || s.wheelName == wheel)) {
+            item {
+                if (usedCalibration) {
+                    Text(
+                        "Speed check saved for $wheel. See Wheel tab → This wheel.",
+                        color = Accent, fontSize = 14.sp,
+                    )
+                } else {
+                    OutlinedButton(onClick = { confirmCalibration = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Use this speed check for $wheel", color = TextMain, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { TripStore.shareGpx(context, file) }) { Text("Share GPX", color = TextMain) }
-                OutlinedButton(onClick = { TripStore.shareCsv(context, file) }) { Text("Share CSV", color = TextMain) }
-                OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete", color = Critical) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { TripStore.shareGpx(context, file) }, modifier = Modifier.weight(1f)) {
+                    Text("Share GPX", color = TextMain)
+                }
+                OutlinedButton(onClick = { TripStore.shareCsv(context, file) }, modifier = Modifier.weight(1f)) {
+                    Text("Share CSV", color = TextMain)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Delete trip", color = Critical)
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (confirmCalibration) {
+        AlertDialog(
+            onDismissRequest = { confirmCalibration = false },
+            title = { Text("Was this ride on ${settings.wheelName}?") },
+            text = {
+                Text(
+                    "On this ride the ${speedErrorText(s.speedCalibration)}. " +
+                        "Only say yes if this trip was ridden on ${settings.wheelName}."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmCalibration = false
+                    SettingsStore.addSpeedCalibration(settings.wheelName, s.speedCalibration, s.calibrationSeconds)
+                    usedCalibration = true
+                }) { Text("Yes, use it") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCalibration = false }) { Text("No") } },
+        )
     }
 
     if (confirmDelete) {
