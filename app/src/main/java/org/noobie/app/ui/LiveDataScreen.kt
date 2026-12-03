@@ -51,7 +51,7 @@ fun LiveDataScreen(
             // because the power alarm and Safe speed can't work without it.
             "Load (power used)" to if (d.loadPercent >= 0) "${d.loadPercent} %" else if (d.isReal) "not sent by this wheel" else "—",
             "Safety margin" to if (d.loadPercent >= 0) "${100 - d.loadPercent} %" else "—",
-            "Preflight limit (suggested tiltback)" to (limitKmh?.let {
+            "Preflight limit (tiltback)" to (limitKmh?.let {
                 // The other unit is rounded DOWN, so a tiltback set in that unit is never above the limit.
                 val mph = floor(Units.kmhToMph(it) + 1e-6).toInt()
                 val kmh = floor(it + 1e-6).toInt()
@@ -59,10 +59,10 @@ fun LiveDataScreen(
                     // Speed is corrected; the wheel's own app uses the wheel's uncorrected speed.
                     val shown = if (m) "$kmh km/h" else "$mph mph"
                     val app = RideAlerts.wheelAppNumber(Units.speed(it, m), d.speedFactor)
-                    "$shown · wheel app: $app"
+                    "$shown · app $app"
                 } else if (m) "$kmh km/h · $mph mph" else "$mph mph · $kmh km/h"
             } ?: "—"),
-            "Speed correction" to if (d.speedFactor != 1.0) "on · ${speedErrorText(d.speedFactor)}" else "off",
+            "Speed correction" to if (d.speedFactor != 1.0) "on · ${speedErrorText(d.speedFactor).removePrefix("wheel reads ")}" else "off",
             "Safe speed now (live)" to (safeKmh?.let { speedText(it, m) } ?: if (d.isReal) "learning…" else "—"),
             "Safe speed model" to when {
                 d.modelReady -> "learned · ${d.modelSamples} samples"
@@ -137,13 +137,14 @@ fun LiveDataScreen(
                                 .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            // Label takes the free space; a long value wraps on its own side instead of colliding.
+                            // Label and value each get about half the row, so neither gets squeezed
+                            // into one-word lines (Samsung's large default font made labels wrap mid-word).
                             Text(
                                 label,
                                 color = TextMuted,
                                 fontSize = 15.sp,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(0.5f)
                                     .padding(end = 12.dp),
                             )
                             Text(
@@ -152,6 +153,7 @@ fun LiveDataScreen(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.End,
+                                modifier = Modifier.weight(0.5f),
                             )
                         }
                     }

@@ -3,6 +3,7 @@ package org.noobie.app.trips
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import org.noobie.app.alerts.SettingsStore
 import java.io.File
 
 /** Saved trips on the phone: listing, reading, deleting and sharing. */
@@ -10,7 +11,11 @@ object TripStore {
 
     fun dir(context: Context): File = File(context.filesDir, "trips")
 
-    data class SavedTrip(val file: File, val summary: TripSummary)
+    /**
+     * [wheel] is the wheel saved in the trip file, or for older trips the wheel the rider
+     * picked afterwards; empty if nobody knows. [wheelSetByRider] is true in the second case.
+     */
+    data class SavedTrip(val file: File, val summary: TripSummary, val wheel: String, val wheelSetByRider: Boolean)
 
     /** Newest first. Skips the trip being recorded right now. */
     fun list(context: Context): List<SavedTrip> {
@@ -18,12 +23,17 @@ object TripStore {
         return (dir(context).listFiles { f -> f.name.endsWith(".csv") } ?: emptyArray())
             .filter { it.name != recordingName }
             .sortedByDescending { it.name }
-            .map { SavedTrip(it, TripFile.summarize(TripFile.parse(it.readLines()))) }
+            .map { f ->
+                val s = TripFile.summarize(TripFile.parse(f.readLines()))
+                val picked = if (s.wheelName.isEmpty()) SettingsStore.tripWheel(f.name) else ""
+                SavedTrip(f, s, s.wheelName.ifEmpty { picked }, picked.isNotEmpty())
+            }
     }
 
     fun points(file: File): List<TripPoint> = TripFile.parse(file.readLines())
 
     fun delete(file: File) {
+        SettingsStore.forgetTrip(file.name)
         file.delete()
     }
 

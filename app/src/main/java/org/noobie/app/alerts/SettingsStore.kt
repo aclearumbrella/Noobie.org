@@ -57,6 +57,8 @@ object SettingsStore {
     fun useWheel(wheelName: String) {
         val s = _settings.value
         if (wheelName.isEmpty() || !::prefs.isInitialized) return
+        // Remember every wheel we've met, so older trips can be assigned to it.
+        prefs.edit().putBoolean(wheelKey(wheelName, "seen"), true).apply()
         _settings.value = s.copy(
             wheelName = wheelName,
             powerAlarmPercent = prefs.getInt(wheelKey(wheelName, "power"), DEFAULT_POWER_ALARM),
@@ -113,6 +115,34 @@ object SettingsStore {
                 .apply()
         }
     }
+
+    /** Every wheel this phone has connected to (newest connection's name included). */
+    fun knownWheels(): List<String> {
+        val names = sortedSetOf<String>()
+        if (::prefs.isInitialized) {
+            prefs.all.keys.forEach { k ->
+                if (k.startsWith("wheel|")) k.split("|").getOrNull(1)?.takeIf { it.isNotEmpty() }?.let(names::add)
+            }
+        }
+        _settings.value.wheelName.takeIf { it.isNotEmpty() }?.let(names::add)
+        return names.toList()
+    }
+
+    /** The wheel the rider said an older trip (recorded before wheel names were saved) was ridden on. */
+    fun tripWheel(tripFileName: String): String =
+        if (::prefs.isInitialized) prefs.getString(tripKey(tripFileName), "") ?: "" else ""
+
+    fun setTripWheel(tripFileName: String, wheelName: String) {
+        if (!::prefs.isInitialized) return
+        prefs.edit().putString(tripKey(tripFileName), wheelName).apply()
+    }
+
+    fun forgetTrip(tripFileName: String) {
+        if (!::prefs.isInitialized) return
+        prefs.edit().remove(tripKey(tripFileName)).apply()
+    }
+
+    private fun tripKey(tripFileName: String) = "trip|$tripFileName|wheel"
 
     private fun wheelKey(wheelName: String, what: String) = "wheel|$wheelName|$what"
     private const val DEFAULT_POWER_ALARM = 80
