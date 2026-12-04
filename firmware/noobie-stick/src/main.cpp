@@ -134,20 +134,21 @@ static void sendButton(ButtonCode code) {
 static const uint32_t C_GROUND = 0x0B0E13, C_CARD = 0x161B24, C_TEXT = 0xE8EDF5, C_MUTED = 0x8A94A6;
 static const uint32_t C_ACCENT = 0x3FD0C0, C_GREEN = 0x2ECC71, C_YELLOW = 0xF5C542, C_RED = 0xF0483E;
 
-enum Band { GREEN, YELLOW, RED, NONE };
+// Named LoadBand::Green etc. because M5GFX already uses the plain names GREEN, YELLOW and RED.
+enum class LoadBand { Green, Yellow, Red, None };
 
-static Band band(int load, int alarm) {
-  if (load < 0) return NONE;
-  if (load >= alarm) return RED;
-  if (load >= alarm - YELLOW_WIDTH) return YELLOW;
-  return GREEN;
+static LoadBand band(int load, int alarm) {
+  if (load < 0) return LoadBand::None;
+  if (load >= alarm) return LoadBand::Red;
+  if (load >= alarm - YELLOW_WIDTH) return LoadBand::Yellow;
+  return LoadBand::Green;
 }
 
-static uint32_t bandColour(Band b) {
+static uint32_t bandColour(LoadBand b) {
   switch (b) {
-    case GREEN: return C_GREEN;
-    case YELLOW: return C_YELLOW;
-    case RED: return C_RED;
+    case LoadBand::Green: return C_GREEN;
+    case LoadBand::Yellow: return C_YELLOW;
+    case LoadBand::Red: return C_RED;
     default: return C_MUTED;
   }
 }
@@ -195,7 +196,7 @@ static void drawWaiting(const char *title, const char *line) {
 }
 
 static void drawRide(const Info &i) {
-  Band b = band(i.load, i.alarm);
+  LoadBand b = band(i.load, i.alarm);
   canvas.fillScreen(C_GROUND);
 
   // Top line: wheel battery, Safe speed, stick battery
@@ -240,14 +241,14 @@ static void drawRide(const Info &i) {
   }
   canvas.setFont(&fonts::FreeSansBold9pt7b);
   canvas.setTextDatum(middle_left);
-  canvas.setTextColor(b == YELLOW || b == GREEN ? C_GROUND : C_TEXT);
+  canvas.setTextColor(b == LoadBand::Yellow || b == LoadBand::Green ? C_GROUND : C_TEXT);
   canvas.drawString(i.load >= 0 ? "LOAD " + String(i.load) + "%" : "LOAD --", 10, barY + barH / 2 + 1);
 }
 
 static void drawLoad(const Info &i) {
-  Band b = band(i.load, i.alarm);
+  LoadBand b = band(i.load, i.alarm);
   uint32_t bg = bandColour(b);
-  uint32_t fg = (b == RED || b == NONE) ? C_TEXT : C_GROUND;
+  uint32_t fg = (b == LoadBand::Red || b == LoadBand::None) ? C_TEXT : C_GROUND;
   canvas.fillScreen(bg);
   canvas.setTextColor(fg);
   canvas.setTextDatum(middle_center);
@@ -345,7 +346,7 @@ void loop() {
     }
     // Sounds: load red → two beeps, repeated every 3 s while red; speed alert → one beep.
     if (beepsOn) {
-      if (band(i.load, i.alarm) == RED) {
+      if (band(i.load, i.alarm) == LoadBand::Red) {
         if (now - lastRedBeepMs > 3000) {
           beepRed();
           lastRedBeepMs = now;
