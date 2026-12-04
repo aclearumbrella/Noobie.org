@@ -153,6 +153,18 @@ object SettingsStore {
 
     private const val STICK_KEY = "stick|address"
 
+    /** Emergency contact for the SOS button (name can be empty). */
+    fun sosName(): String = if (::prefs.isInitialized) prefs.getString(SOS_NAME, "") ?: "" else ""
+    fun sosNumber(): String = if (::prefs.isInitialized) prefs.getString(SOS_NUMBER, "") ?: "" else ""
+
+    fun setSos(name: String, number: String) {
+        if (!::prefs.isInitialized) return
+        prefs.edit().putString(SOS_NAME, name.trim()).putString(SOS_NUMBER, number.trim()).apply()
+    }
+
+    private const val SOS_NAME = "sos|name"
+    private const val SOS_NUMBER = "sos|number"
+
     private fun tripKey(tripFileName: String) = "trip|$tripFileName|wheel"
 
     private fun wheelKey(wheelName: String, what: String) = "wheel|$wheelName|$what"

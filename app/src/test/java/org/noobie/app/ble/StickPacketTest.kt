@@ -10,7 +10,7 @@ class StickPacketTest {
         val i = StickPacket.Info(
             metric = false, wheelLive = true, recording = true, gpsLost = false,
             speed = 21.4, batteryPercent = 64, loadPercent = 48, alarmPercent = 75,
-            safeSpeed = 23.3, temperature = 91.0, tripDistance = 8.28, speedAlert = 27.0,
+            safeSpeed = 23.3, temperature = 91.0, tripDistance = 8.28, speedAlert = 27.0, sos = 7,
         )
         val b = StickPacket.encode(i)
         assertEquals(16, b.size)
@@ -23,6 +23,7 @@ class StickPacketTest {
         assertEquals(91.0, back.temperature!!, 0.001)
         assertEquals(8.3, back.tripDistance, 0.001)
         assertEquals(27.0, back.speedAlert, 0.001)
+        assertEquals(7, back.sos)
         assertTrue(back.wheelLive && back.recording && !back.metric && !back.gpsLost)
     }
 

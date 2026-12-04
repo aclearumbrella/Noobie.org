@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.noobie.app.alerts.SettingsStore
+import org.noobie.app.alerts.Sos
 import org.noobie.app.alerts.Voice
 import org.noobie.app.trips.LocationTracker
 import org.noobie.app.trips.TripRecorder
@@ -248,6 +249,7 @@ object StickLink {
             temperature = if (live) Units.temp(d!!.temperatureC, m) else null,
             tripDistance = Units.distance(TripRecorder.state.value.summary.distanceKm, m),
             speedAlert = Units.speed(s.speedAlertKmh, m),
+            sos = Sos.stickCode(),
         )
     }
 
@@ -257,7 +259,14 @@ object StickLink {
         if (uuid != StickPacket.BUTTON || value.isEmpty()) return
         val button = StickPacket.Button.of(value[0].toInt() and 0xFF) ?: return
         handler.post {
+            // During the emergency countdown, any button cancels it.
+            if (Sos.state.value.phase == Sos.Phase.COUNTDOWN && button != StickPacket.Button.SOS) {
+                Sos.cancel()
+                return@post
+            }
             when (button) {
+                StickPacket.Button.SOS -> Sos.start(appContext)
+                StickPacket.Button.SOS_CANCEL -> Sos.cancel()
                 // Big front button: say how things are.
                 StickPacket.Button.A_SHORT -> Voice.speak(statusText(System.currentTimeMillis()))
                 // Reserved for hazard marking (next version): for now, also the status.

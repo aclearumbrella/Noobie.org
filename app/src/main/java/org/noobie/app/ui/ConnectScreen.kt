@@ -1,5 +1,13 @@
 package org.noobie.app.ui
 
+import org.noobie.app.alerts.SosText
+import org.noobie.app.alerts.Sos
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -172,6 +180,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
         // ---- Units and screen ----
         item { DisplayPanel() }
         item { StickPanel() }
+        item { SosPanel() }
 
         // ---- Scan ----
         item {
@@ -508,6 +517,94 @@ private fun ThisWheelPanel() {
 }
 
 /** Units (US or metric) and lock-screen display. */
+/** Emergency contact for the SOS button on the Noobie Stick. */
+@Composable
+private fun SosPanel() {
+    val context = LocalContext.current
+    val sos by Sos.state.collectAsState()
+    var name by remember { mutableStateOf(SettingsStore.sosName()) }
+    var number by remember { mutableStateOf(SettingsStore.sosNumber()) }
+    var note by remember { mutableStateOf("") }
+    var permsOk by remember { mutableStateOf(Sos.hasPermissions(context)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permsOk = Sos.hasPermissions(context)
+        note = if (permsOk) "Saved. Tap \"Send a test text\" to check it works."
+        else "Saved, but Noobie needs SMS and Phone permission to send the text and call."
+    }
+    Panel(Modifier.fillMaxWidth()) {
+        Label("EMERGENCY CONTACT (SOS)")
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Hold both buttons on the Noobie Stick for 3 seconds. After a 10-second countdown (any button " +
+                "cancels), Noobie texts this person your location and then calls them. Android doesn't let apps " +
+                "call 911 by themselves, so also set up your phone's own Emergency SOS.",
+            color = TextMuted, fontSize = 12.sp,
+        )
+        if (sos.phase != Sos.Phase.IDLE) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                when (sos.phase) {
+                    Sos.Phase.COUNTDOWN -> "EMERGENCY in ${sos.secondsLeft} s"
+                    else -> sos.message
+                },
+                color = Warning, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            )
+            if (sos.phase == Sos.Phase.COUNTDOWN) {
+                Button(
+                    onClick = { Sos.cancel() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Warning, contentColor = OnAccent),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Cancel emergency") }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = name, onValueChange = { name = it }, singleLine = true,
+            label = { Text("Name (for example: Mom)") }, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = number, onValueChange = { number = it }, singleLine = true,
+            label = { Text("Mobile number") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    if (!SosText.looksLikeNumber(number)) {
+                        note = "That doesn't look like a phone number."
+                    } else {
+                        SettingsStore.setSos(name, number)
+                        val missing = listOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE)
+                            .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                        if (missing.isEmpty()) {
+                            permsOk = true
+                            note = "Saved. Tap \"Send a test text\" to check it works."
+                        } else {
+                            launcher.launch(missing.toTypedArray())
+                        }
+                    }
+                },
+                contentPadding = ChoicePadding,
+            ) { Text("Save", color = TextMain) }
+            OutlinedButton(
+                onClick = {
+                    note = if (Sos.sendTest(context)) "Test text sent. Ask them if it arrived."
+                    else "Couldn't send. Save a number and allow SMS first."
+                },
+                enabled = permsOk && SosText.looksLikeNumber(SettingsStore.sosNumber()),
+                contentPadding = ChoicePadding,
+            ) { Text("Send a test text", color = TextMain) }
+        }
+        if (note.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(note, color = TextMuted, fontSize = 13.sp)
+        }
+    }
+}
+
 /** Wrist display: an M5Stack StickS3 running the Noobie Stick firmware (flash it from the website). */
 @Composable
 private fun StickPanel() {

@@ -29,6 +29,7 @@ import org.noobie.app.MainActivity
 import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
+import org.noobie.app.alerts.Sos
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
@@ -67,6 +68,7 @@ class RideService : Service() {
         SettingsStore.init(this)
         Voice.init(this)
         WheelLink.init(this)
+        Sos.init(this)
         StickLink.start(this)
         createChannel()
     }

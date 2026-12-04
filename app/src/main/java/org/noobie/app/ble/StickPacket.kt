@@ -32,7 +32,11 @@ object StickPacket {
 
     /** Button events the stick sends. */
     enum class Button(val code: Int) {
-        A_SHORT(1), A_LONG(2), B_SHORT(3), B_LONG(4);
+        A_SHORT(1), A_LONG(2), B_SHORT(3), B_LONG(4),
+        /** Both buttons held 3 s: start the emergency countdown. */
+        SOS(5),
+        /** Any button during the countdown: stop it. */
+        SOS_CANCEL(6);
 
         companion object {
             fun of(code: Int): Button? = entries.firstOrNull { it.code == code }
@@ -56,13 +60,15 @@ object StickPacket {
         val temperature: Double? = null,
         val tripDistance: Double = 0.0,
         val speedAlert: Double = 0.0,
+        /** Emergency: 0 none, 1-10 seconds left, 200 sent, 201 cancelled, 202 failed. */
+        val sos: Int = 0,
     )
 
     /**
      * Byte layout (little-endian):
      *  0 version · 1 flags · 2-3 speed ×10 · 4 battery % · 5 load % · 6 power alarm %
      *  7-8 safe speed ×10 (0 = unknown) · 9-10 temperature (signed, whole degrees)
-     *  11-12 trip distance ×10 · 13 speed alert (whole units) · 14-15 reserved
+     *  11-12 trip distance ×10 · 13 speed alert (whole units) · 14 emergency state · 15 reserved
      * Unknown battery/load = 255. Temperature unknown = -32768.
      */
     fun encode(i: Info): ByteArray {
@@ -83,6 +89,7 @@ object StickPacket {
         putU16(b, 9, t and 0xFFFF)
         putU16(b, 11, tenths(i.tripDistance))
         b[13] = i.speedAlert.roundToInt().coerceIn(0, 255).toByte()
+        b[14] = i.sos.coerceIn(0, 255).toByte()
         return b
     }
 
@@ -105,6 +112,7 @@ object StickPacket {
             temperature = temp.takeIf { it != -32768 }?.toDouble(),
             tripDistance = getU16(b, 11) / 10.0,
             speedAlert = u8(13).toDouble(),
+            sos = u8(14),
         )
     }
 

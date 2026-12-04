@@ -30,6 +30,13 @@
     <!-- Show the "riding" notification (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Emergency button (Noobie Stick): text and call the rider's chosen contact.
+         Asked for only when the rider saves an emergency contact. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Those permissions would otherwise hide Noobie from tablets without a phone line. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

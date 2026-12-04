@@ -9,6 +9,8 @@
 //   2. Load  — the whole screen is the load colour, with the load % in big numbers
 //   3. Info  — trip distance, temperature, alarm, recording / GPS
 // Front button: Noobie says your status out loud. Hold the side button: beeps on/off.
+// EMERGENCY: hold BOTH buttons for 3 seconds. Noobie counts down 10 s (any button cancels),
+// then texts your emergency contact your location and calls them.
 //
 // Packet layout must match app/src/main/java/org/noobie/app/ble/StickPacket.kt.
 // Licence: AGPL-3.0.
@@ -32,7 +34,8 @@ static const uint8_t UNKNOWN = 255;
 static const uint8_t FLAG_METRIC = 1, FLAG_WHEEL = 2, FLAG_RECORDING = 4, FLAG_GPS_LOST = 8;
 static const int YELLOW_WIDTH = 20;   // yellow starts this many load points below the alarm
 
-enum ButtonCode : uint8_t { A_SHORT = 1, A_LONG = 2, B_SHORT = 3, B_LONG = 4 };
+enum ButtonCode : uint8_t { A_SHORT = 1, A_LONG = 2, B_SHORT = 3, B_LONG = 4, SOS = 5, SOS_CANCEL = 6 };
+static const uint32_t SOS_HOLD_MS = 3000;
 
 struct Info {
   bool metric = false, wheelLive = false, recording = false, gpsLost = false;
@@ -44,6 +47,7 @@ struct Info {
   int temperature = INT16_MIN;
   float trip = 0;
   int speedAlert = 0;
+  int sos = 0;              // 0 none, 1-10 countdown, 200 sent, 201 cancelled, 202 failed
 };
 
 static portMUX_TYPE packetLock = portMUX_INITIALIZER_UNLOCKED;
@@ -70,6 +74,7 @@ static bool decode(const uint8_t *b, Info &i) {
   i.temperature = (int16_t)u16(b, 9);
   i.trip = u16(b, 11) / 10.0f;
   i.speedAlert = b[13];
+  i.sos = b[14];
   return true;
 }
 
@@ -284,8 +289,49 @@ static void drawInfo(const Info &i) {
   infoRow(128, "Beeps", beepsOn ? "on" : "off", C_MUTED);
 }
 
+// ---------------------------------------------------------------- Emergency screens
+static void drawCentre(uint32_t bg, uint32_t fg, const String &big, const String &line1, const String &line2) {
+  canvas.fillScreen(bg);
+  canvas.setTextColor(fg);
+  canvas.setTextDatum(middle_center);
+  canvas.setFont(&fonts::FreeSansBold18pt7b);
+  canvas.drawString(big, 120, 40);
+  canvas.setFont(&fonts::FreeSansBold9pt7b);
+  canvas.drawString(line1, 120, 88);
+  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.drawString(line2, 120, 114);
+}
+
+static void drawSos(int code) {
+  if (code >= 1 && code <= 10)
+    drawCentre(C_RED, C_TEXT, "SOS  " + String(code), "Texting & calling your contact", "Press any button to CANCEL");
+  else if (code == 200)
+    drawCentre(C_RED, C_TEXT, "SOS SENT", "Text sent, calling your contact", "Stay where you are if you can");
+  else if (code == 201)
+    drawCentre(C_CARD, C_TEXT, "Cancelled", "No text or call was sent", "");
+  else
+    drawCentre(C_YELLOW, C_GROUND, "SOS FAILED", "Check Noobie on your phone", "Call for help yourself");
+}
+
+static void drawHoldProgress(uint32_t heldMs) {
+  canvas.fillScreen(C_GROUND);
+  canvas.setTextColor(C_TEXT);
+  canvas.setTextDatum(middle_center);
+  canvas.setFont(&fonts::FreeSansBold12pt7b);
+  canvas.drawString("Keep holding for SOS", 120, 44);
+  int w = min<int>(220, 220 * heldMs / SOS_HOLD_MS);
+  canvas.drawRoundRect(10, 76, 220, 22, 6, C_MUTED);
+  canvas.fillRoundRect(10, 76, max(w, 8), 22, 6, C_RED);
+  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.setTextColor(C_MUTED);
+  canvas.drawString("Let go to stop", 120, 118);
+}
+
 // ---------------------------------------------------------------- Setup / loop
 static uint32_t lastPhoneSeenMs = 0;
+static bool bothDown = false, sosRequested = false, suppressButtons = false;
+static uint32_t bothSinceMs = 0, sosPendingUntilMs = 0, noPhoneUntilMs = 0;
+static int lastSosSecond = 0;
 static const uint32_t STALE_MS = 2000;             // no packet for 2 s = no live data
 static const uint32_t POWER_OFF_MS = 10UL * 60 * 1000;  // no phone for 10 min = switch off
 
@@ -295,6 +341,8 @@ void setup() {
   M5.Display.setRotation(1);       // landscape, buttons on the right
   M5.Display.setBrightness(110);
   M5.Speaker.setVolume(150);       // under 75 %: M5Stack warns louder can reboot on battery
+  M5.BtnA.setHoldThresh(1500);     // single-button holds need 1.5 s, so pressing both for SOS
+  M5.BtnB.setHoldThresh(1500);     // never also fires "say status" or "beeps off"
   canvas.setColorDepth(16);
   canvas.createSprite(M5.Display.width(), M5.Display.height());
   startBle();
@@ -305,19 +353,6 @@ void setup() {
 void loop() {
   M5.update();
   uint32_t now = millis();
-
-  // Buttons
-  if (M5.BtnA.wasClicked()) sendButton(A_SHORT);
-  if (M5.BtnA.wasHold()) sendButton(A_LONG);
-  if (M5.BtnB.wasClicked()) {
-    screenNo = (screenNo + 1) % SCREENS;
-    sendButton(B_SHORT);
-  }
-  if (M5.BtnB.wasHold()) {
-    beepsOn = !beepsOn;
-    if (beepsOn) M5.Speaker.tone(2200, 80);
-    sendButton(B_LONG);
-  }
 
   // Latest packet
   Info i;
@@ -330,11 +365,71 @@ void loop() {
   portEXIT_CRITICAL(&packetLock);
   if (have && now - at < STALE_MS && decode(copy, i)) fresh = true;
 
+  // ---- Buttons ----
+  // Both held for 3 s = emergency. While both are (or were) down, single-button actions are ignored
+  // until both are let go.
+  bool aDown = M5.BtnA.isPressed(), bDown = M5.BtnB.isPressed();
+  bool sosActive = fresh && i.sos >= 1 && i.sos <= 10;
+  if (aDown && bDown) {
+    if (!bothDown) { bothDown = true; bothSinceMs = now; }
+    suppressButtons = true;
+    if (!sosRequested && now - bothSinceMs >= SOS_HOLD_MS) {
+      sosRequested = true;
+      if (phoneConnected) {
+        sendButton(SOS);
+        sosPendingUntilMs = now + 3000;   // show the SOS screen until the phone's countdown arrives
+        M5.Speaker.tone(2000, 300);
+      } else {
+        noPhoneUntilMs = now + 6000;
+        M5.Speaker.tone(600, 800);
+      }
+    }
+  } else {
+    bothDown = false;
+    sosRequested = false;
+  }
+  bool ignore = suppressButtons;
+  if (!aDown && !bDown) suppressButtons = false;
+
+  if (sosActive || now < sosPendingUntilMs) {
+    // Countdown running: ANY button cancels.
+    if (!ignore && (M5.BtnA.wasPressed() || M5.BtnB.wasPressed())) {
+      sendButton(SOS_CANCEL);
+      sosPendingUntilMs = 0;
+      M5.Speaker.tone(1200, 120);
+    }
+  } else if (!ignore) {
+    if (M5.BtnA.wasClicked()) sendButton(A_SHORT);
+    if (M5.BtnA.wasHold()) sendButton(A_LONG);
+    if (M5.BtnB.wasClicked()) {
+      screenNo = (screenNo + 1) % SCREENS;
+      sendButton(B_SHORT);
+    }
+    if (M5.BtnB.wasHold()) {
+      beepsOn = !beepsOn;
+      if (beepsOn) M5.Speaker.tone(2200, 80);
+      sendButton(B_LONG);
+    }
+  }
+
   if (phoneConnected) lastPhoneSeenMs = now;
   else if (now - lastPhoneSeenMs > POWER_OFF_MS) M5.Power.powerOff();
 
-  // Draw
-  if (!phoneConnected) {
+  if (!(fresh && i.sos != 0)) lastSosSecond = 0;
+
+  // Draw (emergency screens first)
+  if (bothDown && !sosRequested && now - bothSinceMs > 300) {
+    drawHoldProgress(now - bothSinceMs);
+  } else if (now < noPhoneUntilMs) {
+    drawCentre(C_YELLOW, C_GROUND, "NO PHONE", "SOS can't be sent", "Call for help yourself");
+  } else if (fresh && i.sos != 0) {
+    sosPendingUntilMs = 0;
+    if (i.sos >= 1 && i.sos <= 10 && i.sos != lastSosSecond) M5.Speaker.tone(2400, 120);
+    lastSosSecond = i.sos;
+    drawSos(i.sos);
+  } else if (now < sosPendingUntilMs) {
+    drawCentre(C_RED, C_TEXT, "SOS", "Asking Noobie...", "Press any button to CANCEL");
+  } else if (!phoneConnected) {
     drawWaiting("Waiting for Noobie", "Open Noobie on your phone");
   } else if (!fresh || !i.wheelLive) {
     drawWaiting("Phone connected", "No wheel data yet");
