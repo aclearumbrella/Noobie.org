@@ -29,6 +29,9 @@ import org.maplibre.geojson.Point
  * follow = true: keeps your current position centred (Map tab while recording).
  * follow = false: fits the whole route on screen once (a saved trip).
  *
+ * [background]: other routes drawn faintly underneath (the Map tab's "all my routes" heatmap:
+ * roads ridden often look brighter where the lines overlap).
+ *
  * Tiles need internet; without it the route still draws on a blank background.
  */
 @Composable
@@ -37,6 +40,7 @@ fun StreetMap(
     current: Pair<Double, Double>?,
     follow: Boolean,
     modifier: Modifier = Modifier,
+    background: List<List<Pair<Double, Double>>> = emptyList(),
 ) {
     val context = LocalContext.current
     val holder = remember { MapHolder() }
@@ -76,6 +80,7 @@ fun StreetMap(
         },
         update = {
             holder.route = route
+            holder.background = background
             holder.current = current
             holder.follow = follow
             holder.push()
@@ -85,7 +90,17 @@ fun StreetMap(
 
 private fun loadStyle(map: MapLibreMap, url: String, holder: MapHolder) {
     map.setStyle(Style.Builder().fromUri(url)) { style ->
+        style.addSource(GeoJsonSource(SRC_ALL))
         style.addSource(GeoJsonSource(SRC_ROUTE))
+        style.addLayer(
+            LineLayer(LAYER_ALL, SRC_ALL).withProperties(
+                PropertyFactory.lineColor(COLOR_ACCENT),
+                PropertyFactory.lineOpacity(0.35f),
+                PropertyFactory.lineWidth(4f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            )
+        )
         style.addSource(GeoJsonSource(SRC_START))
         style.addSource(GeoJsonSource(SRC_POS))
         style.addLayer(
@@ -113,6 +128,7 @@ private fun loadStyle(map: MapLibreMap, url: String, holder: MapHolder) {
             )
         )
         holder.style = style
+        holder.resetBackground()
         holder.fitted = false
         holder.centred = false
         holder.push()
@@ -124,16 +140,34 @@ private class MapHolder {
     var map: MapLibreMap? = null
     var style: Style? = null
     var route: List<Pair<Double, Double>> = emptyList()
+    var background: List<List<Pair<Double, Double>>> = emptyList()
+    private var shownBackground: List<List<Pair<Double, Double>>>? = null
     var current: Pair<Double, Double>? = null
     var follow = true
     var fitted = false
     var centred = false
     var triedFallback = false
 
+    fun resetBackground() {
+        shownBackground = null
+    }
+
     fun push() {
         val m = map ?: return
         val s = style ?: return
         if (!s.isFullyLoaded) return
+
+        if (shownBackground !== background) {
+            // Only rebuilt when the list changes: it can hold every trip ever recorded.
+            shownBackground = background
+            s.getSourceAs<GeoJsonSource>(SRC_ALL)?.setGeoJson(
+                FeatureCollection.fromFeatures(
+                    background.filter { it.size >= 2 }.map { piece ->
+                        Feature.fromGeometry(LineString.fromLngLats(piece.map { Point.fromLngLat(it.second, it.first) }))
+                    }
+                )
+            )
+        }
 
         val points = route.map { Point.fromLngLat(it.second, it.first) }
         s.getSourceAs<GeoJsonSource>(SRC_ROUTE)?.setGeoJson(
@@ -160,10 +194,11 @@ private class MapHolder {
             } else {
                 m.easeCamera(CameraUpdateFactory.newLatLng(target), 800)
             }
-        } else if (!fitted && route.size >= 2) {
-            // Saved trip: show the whole route once.
+        } else if (!fitted && (route.size >= 2 || background.any { it.size >= 2 })) {
+            // Saved trip (or all routes): show everything once.
+            val all = route + background.flatten()
             val bounds = LatLngBounds.Builder()
-                .includes(route.map { LatLng(it.first, it.second) })
+                .includes(all.map { LatLng(it.first, it.second) })
                 .build()
             m.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80))
             fitted = true
@@ -175,6 +210,8 @@ private class MapHolder {
 private const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 private const val STYLE_FALLBACK = "https://tiles.openfreemap.org/styles/liberty"
 
+private const val SRC_ALL = "noobie-all"
+private const val LAYER_ALL = "noobie-all-lines"
 private const val SRC_ROUTE = "noobie-route"
 private const val SRC_START = "noobie-start"
 private const val SRC_POS = "noobie-pos"

@@ -39,10 +39,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.trips.TripFile
 import org.noobie.app.trips.TripGroups
+import org.noobie.app.trips.TripStats
 import org.noobie.app.trips.TripPoint
 import org.noobie.app.trips.TripRecorder
 import org.noobie.app.trips.TripStore
@@ -70,6 +73,7 @@ fun TripsScreen(modifier: Modifier = Modifier) {
     var refresh by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<TripStore.SavedTrip?>(null) }
     var chosenWheel by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val trips by produceState<List<TripStore.SavedTrip>?>(null, recorder.recording, refresh) {
         value = withContext(Dispatchers.IO) { TripStore.list(context) }
@@ -164,6 +168,22 @@ fun TripsScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (!list.isNullOrEmpty() && wheel == null) {
+            item {
+                OutlinedButton(
+                    onClick = { scope.launch(Dispatchers.IO) { TripStore.backupAll(context) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) { Text("Back up all trips", color = TextMain) }
+                Text(
+                    "Makes one zip file of every trip. Save it to Google Drive, email it to yourself, " +
+                        "or copy it to a computer. Nothing is uploaded unless you choose to.",
+                    color = TextMuted, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+                )
+            }
+        }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
@@ -181,6 +201,33 @@ private fun Totals(all: List<TripSummary>, title: String) {
             ValueWithUnit(duration(riding), "", 26.sp)
         }
         Text("Riding time counts only while moving", color = TextMuted, fontSize = 12.sp)
+        // Personal statistics (all from trips on this phone)
+        val st = remember(all) { TripStats.of(all, System.currentTimeMillis()) }
+        val unit = Units.distanceUnit(m)
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StatRow(
+                "This month",
+                "${fmt(Units.distance(st.thisMonthKm, m), 1)} $unit · ${st.thisMonthTrips} " +
+                    (if (st.thisMonthTrips == 1) "trip" else "trips"),
+            )
+            StatRow("Longest ride", "${fmt(Units.distance(st.longestKm, m), 1)} $unit")
+            StatRow("Top speed", speedText(st.topSpeedKmh, m))
+            StatRow("Average riding speed", speedText(st.avgRidingSpeedKmh, m))
+            st.highestLoad?.let { StatRow("Highest load", "$it %") }
+            st.batteryPer10Km?.let { per10Km ->
+                // Per 10 km, or per 10 miles (a mile is 1.609 km).
+                val per10 = if (m) per10Km else per10Km * 1.609344
+                StatRow("Battery use", "about ${fmt(per10, 0)} % per 10 $unit")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(label, color = TextMuted, fontSize = 14.sp, modifier = Modifier.weight(0.5f).padding(end = 12.dp))
+        Text(value, color = TextMain, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.weight(0.5f))
     }
 }
 

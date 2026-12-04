@@ -37,6 +37,47 @@ object TripStore {
         file.delete()
     }
 
+    /**
+     * Every saved trip's route, in pieces (split at GPS gaps), lightened for drawing them all at
+     * once on the Map tab. Each wheel's trips can be picked out by [wheel] (null = all).
+     */
+    fun allRoutePieces(context: Context, wheel: String? = null): List<List<Pair<Double, Double>>> =
+        list(context)
+            .filter { wheel == null || it.wheel == wheel }
+            .flatMap { TripStats.routePieces(points(it.file), minSpacingM = 15.0) }
+
+    /**
+     * Backs up every trip into one zip file and opens the share sheet (save it to Drive,
+     * email it to yourself, copy it to a computer...). No account or server.
+     * The zip also holds wheels.csv: which wheel you picked for older trips.
+     * Returns false if there's nothing to back up.
+     */
+    fun backupAll(context: Context): Boolean {
+        val trips = (dir(context).listFiles { f -> f.name.endsWith(".csv") } ?: emptyArray())
+            .filter { it.name != TripRecorder.state.value.fileName }
+            .sortedBy { it.name }
+        if (trips.isEmpty()) return false
+        val exports = File(context.cacheDir, "exports").apply { mkdirs() }
+        exports.listFiles { f -> f.name.startsWith("noobie-trips-") }?.forEach { it.delete() }
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val zip = File(exports, "noobie-trips-$stamp.zip")
+        java.util.zip.ZipOutputStream(zip.outputStream().buffered()).use { out ->
+            trips.forEach { f ->
+                out.putNextEntry(java.util.zip.ZipEntry("trips/" + f.name))
+                f.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
+            val picked = trips.mapNotNull { f -> SettingsStore.tripWheel(f.name).takeIf { it.isNotEmpty() }?.let { f.name to it } }
+            if (picked.isNotEmpty()) {
+                out.putNextEntry(java.util.zip.ZipEntry("wheels.csv"))
+                out.write(("trip,wheel\n" + picked.joinToString("") { "${it.first},${it.second}\n" }).toByteArray())
+                out.closeEntry()
+            }
+        }
+        share(context, zip, "application/zip")
+        return true
+    }
+
     /** Opens Android's share sheet for the trip as CSV. */
     fun shareCsv(context: Context, file: File) {
         share(context, file, "text/csv")

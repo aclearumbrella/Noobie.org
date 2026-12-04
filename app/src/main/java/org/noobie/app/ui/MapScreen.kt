@@ -11,6 +11,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.noobie.app.trips.TripStore
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -23,13 +28,17 @@ import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.wheel.Units
 
-/** Live route of the trip being recorded, on a street map (or offline drawing if Street map is off). */
+/**
+ * While recording: the live route, on a street map (or offline drawing if Street map is off).
+ * Not recording: every route you've ridden, drawn faintly so roads you ride often look brighter.
+ */
 @Composable
 fun MapScreen(modifier: Modifier = Modifier) {
     val trip by TripRecorder.state.collectAsState()
     val route by TripRecorder.route.collectAsState()
     val loc by LocationTracker.location.collectAsState()
     val settings by SettingsStore.settings.collectAsState()
+    val context = LocalContext.current
 
     Column(
         modifier = modifier
@@ -42,13 +51,37 @@ fun MapScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 8.dp),
         )
         if (!trip.recording) {
-            Panel(Modifier.fillMaxWidth()) {
-                Label("NOT RECORDING")
-                Text(
-                    "Tap Start trip on the Ride screen to see your route here as you ride. " +
-                        "Saved trips and their routes are in the Trips tab.",
-                    color = TextMuted, fontSize = 15.sp,
-                )
+            val pieces by produceState<List<List<Pair<Double, Double>>>?>(null) {
+                value = withContext(Dispatchers.IO) { TripStore.allRoutePieces(context) }
+            }
+            val all = pieces
+            when {
+                all == null -> Text("Loading your routes…", color = TextMuted)
+                all.isEmpty() -> Panel(Modifier.fillMaxWidth()) {
+                    Label("NOT RECORDING")
+                    Text(
+                        "Tap Start trip on the Ride screen to see your route here as you ride. " +
+                            "Once you have trips with GPS, all your routes show up here.",
+                        color = TextMuted, fontSize = 15.sp,
+                    )
+                }
+                else -> {
+                    Text(
+                        "All your routes. Roads you ride often look brighter. " +
+                            "Start a trip to follow your ride live.",
+                        color = TextMuted, fontSize = 14.sp,
+                    )
+                    val allModifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                    if (settings.streetMap) {
+                        StreetMap(emptyList(), null, follow = false, modifier = allModifier, background = all)
+                    } else {
+                        RouteCanvas(emptyList(), null, allModifier, background = all)
+                    }
+                }
             }
             return@Column
         }

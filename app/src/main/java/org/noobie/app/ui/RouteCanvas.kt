@@ -28,6 +28,8 @@ fun RouteCanvas(
     route: List<Pair<Double, Double>>,
     current: Pair<Double, Double>?,
     modifier: Modifier = Modifier,
+    /** Other routes drawn faintly underneath (all-routes heatmap). */
+    background: List<List<Pair<Double, Double>>> = emptyList(),
 ) {
     Canvas(modifier) {
         drawRect(Card)
@@ -44,7 +46,7 @@ fun RouteCanvas(
             gy += step
         }
 
-        val all = if (current != null) route + current else route
+        val all = (if (current != null) route + current else route) + background.flatten()
         if (all.isEmpty()) return@Canvas
 
         val minLat = all.minOf { it.first }
@@ -65,6 +67,17 @@ fun RouteCanvas(
             (offY + (maxLat - p.first) * scale).toFloat(),
         )
 
+        background.filter { it.size >= 2 }.forEach { piece ->
+            val path = Path()
+            piece.forEachIndexed { i, p ->
+                val o = pt(p)
+                if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+            }
+            drawPath(
+                path, Accent.copy(alpha = 0.35f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
         if (route.size >= 2) {
             val path = Path()
             route.forEachIndexed { i, p ->
