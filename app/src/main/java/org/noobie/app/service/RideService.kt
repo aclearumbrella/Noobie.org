@@ -30,6 +30,7 @@ import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
+import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
 import org.noobie.app.ble.WheelLink.LinkState
 import org.noobie.app.trips.LocationTracker
@@ -66,6 +67,7 @@ class RideService : Service() {
         SettingsStore.init(this)
         Voice.init(this)
         WheelLink.init(this)
+        StickLink.start(this)
         createChannel()
     }
 
@@ -283,6 +285,7 @@ class RideService : Service() {
     }
 
     override fun onDestroy() {
+        StickLink.stop()
         WheelLink.saveModel()
         RideState.setTripLimit(null)
         // If Android or the rider stops us mid-trip, save what we have.

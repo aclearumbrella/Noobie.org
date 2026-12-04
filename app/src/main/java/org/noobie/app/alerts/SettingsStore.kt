@@ -142,6 +142,17 @@ object SettingsStore {
         prefs.edit().remove(tripKey(tripFileName)).apply()
     }
 
+    /** The Noobie Stick (wrist display) this phone connects to; empty = none. */
+    fun stickAddress(): String =
+        if (::prefs.isInitialized) prefs.getString(STICK_KEY, "") ?: "" else ""
+
+    fun setStickAddress(address: String) {
+        if (!::prefs.isInitialized) return
+        prefs.edit().putString(STICK_KEY, address).apply()
+    }
+
+    private const val STICK_KEY = "stick|address"
+
     private fun tripKey(tripFileName: String) = "trip|$tripFileName|wheel"
 
     private fun wheelKey(wheelName: String, what: String) = "wheel|$wheelName|$what"

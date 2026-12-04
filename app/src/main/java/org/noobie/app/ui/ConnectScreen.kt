@@ -55,6 +55,7 @@ import org.noobie.app.alerts.AlertSettings
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.BlePermissions
+import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
 import org.noobie.app.ble.WheelLink.LinkState
 import org.noobie.app.ui.theme.Accent
@@ -170,6 +171,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
 
         // ---- Units and screen ----
         item { DisplayPanel() }
+        item { StickPanel() }
 
         // ---- Scan ----
         item {
@@ -506,6 +508,49 @@ private fun ThisWheelPanel() {
 }
 
 /** Units (US or metric) and lock-screen display. */
+/** Wrist display: an M5Stack StickS3 running the Noobie Stick firmware (flash it from the website). */
+@Composable
+private fun StickPanel() {
+    val context = LocalContext.current
+    val state by StickLink.state.collectAsState()
+    val name by StickLink.stickName.collectAsState()
+    val saved = remember(state) { SettingsStore.stickAddress() }
+    Panel(Modifier.fillMaxWidth()) {
+        Label("WRIST DISPLAY (NOOBIE STICK)")
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when (state) {
+                StickLink.State.CONNECTED -> "Connected" + (if (name.isNotEmpty()) " · $name" else "")
+                StickLink.State.SEARCHING -> "Looking for your stick… turn it on and keep it close."
+                StickLink.State.CONNECTING -> "Connecting to your stick…"
+                StickLink.State.NOT_FOUND -> "No stick found. Is it on, with the Noobie Stick firmware?"
+                StickLink.State.NONE -> if (saved.isNotEmpty()) "Stick saved. It connects while Noobie is connected to a wheel."
+                else "None yet."
+            },
+            color = TextMain, fontSize = 16.sp,
+        )
+        Text(
+            "An M5Stack StickS3 shows speed, battery and a green/yellow/red load bar. " +
+                "Noobie stays the only thing connected to the wheel. Big button: Noobie says your status. " +
+                "Side button: next screen. Load the firmware from the Noobie website (Wrist display page).",
+            color = TextMuted, fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { StickLink.search(context) },
+                enabled = state != StickLink.State.SEARCHING,
+                contentPadding = ChoicePadding,
+            ) { Text(if (saved.isEmpty()) "Find my stick" else "Find again", color = TextMain) }
+            if (saved.isNotEmpty()) {
+                OutlinedButton(onClick = { StickLink.forget() }, contentPadding = ChoicePadding) {
+                    Text("Forget", color = TextMain)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DisplayPanel() {
     val settings by SettingsStore.settings.collectAsState()

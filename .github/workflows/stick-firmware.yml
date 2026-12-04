@@ -1,0 +1,68 @@
+# Builds the Noobie Stick firmware (M5Stack StickS3) whenever its code changes, and puts the
+# finished file on the website (docs/stick/) so riders can flash it from their browser.
+# Nobody needs to install any tools: GitHub does the building.
+name: Noobie Stick firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "firmware/noobie-stick/**"
+      - ".github/workflows/stick-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stick-firmware
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO and esptool
+        run: pip install platformio "esptool<5"
+
+      - name: Build
+        run: pio run -d firmware/noobie-stick
+
+      - name: Make one file for the web flasher
+        run: |
+          B=firmware/noobie-stick/.pio/build/m5stack-sticks3
+          BOOT_APP0=~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin
+          mkdir -p docs/stick
+          esptool.py --chip esp32s3 merge_bin -o docs/stick/noobie-stick.bin \
+            --flash_mode keep --flash_freq keep --flash_size 8MB \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 $BOOT_APP0 0x10000 $B/firmware.bin
+          VERSION="$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          cat > docs/stick/manifest.json <<EOF
+          {
+            "name": "Noobie Stick",
+            "version": "$VERSION",
+            "new_install_prompt_erase": true,
+            "builds": [
+              { "chipFamily": "ESP32-S3", "parts": [ { "path": "noobie-stick.bin", "offset": 0 } ] }
+            ]
+          }
+          EOF
+          ls -la docs/stick
+
+      - name: Put it on the website
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add docs/stick/noobie-stick.bin docs/stick/manifest.json
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -m "Build Noobie Stick firmware [skip ci]"
+            git push
+          fi

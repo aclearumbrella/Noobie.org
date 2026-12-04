@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Noobie Stick · wrist display for Noobie.org</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/esp-web-tools@10/dist/web/install-button.js"></script>
+<style>
+  :root{
+    --ground:#0B0E13; --card:#141922; --border:#1F2733;
+    --text:#E8EDF5; --muted:#9AA6B8; --accent:#3FD0C0; --on-accent:#06231F; --warn:#F5A524;
+    --green:#2ECC71; --yellow:#F5C542; --red:#F0483E;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ground);color:var(--text);font:17px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--accent)}
+  .wrap{max-width:820px;margin:0 auto;padding:0 24px 64px}
+  header{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
+  .logo{font-weight:800;font-size:22px;color:var(--text);text-decoration:none}
+  .logo span{color:var(--accent)}
+  h1{font-size:clamp(32px,5vw,46px);line-height:1.1;margin:18px 0 12px;letter-spacing:-0.02em}
+  h2{font-size:24px;margin:40px 0 10px}
+  .lead{font-size:19px;color:#C3CCDA;margin:0 0 22px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:22px 24px;margin:16px 0}
+  ol{padding-left:22px} li{margin:6px 0}
+  .muted{color:var(--muted);font-size:15px}
+  .bands{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+  .band{border-radius:12px;padding:8px 14px;font-weight:700;color:#0B0E13}
+  .g{background:var(--green)} .y{background:var(--yellow)} .r{background:var(--red);color:var(--text)}
+  .note{border-left:4px solid var(--warn);padding:10px 14px;background:#1A1712;border-radius:8px;margin:16px 0}
+  esp-web-install-button button[slot="activate"]{
+    min-height:52px;padding:0 26px;border:0;border-radius:14px;background:var(--accent);color:var(--on-accent);
+    font:650 17px var(--sans);cursor:pointer}
+  #version{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="logo" href="../">noobie<span>.org</span></a>
+    <a href="../" class="muted">Back to Noobie</a>
+  </header>
+
+  <h1>Noobie Stick</h1>
+  <p class="lead">Turn an M5Stack StickS3 into a wrist display for Noobie: big speed, battery, Safe speed, and a
+    green, yellow and red load bar. In development, free and open source (AGPL-3.0).</p>
+
+  <div class="card">
+    <strong>How it works.</strong> Your phone stays the only thing connected to the wheel. Noobie passes the
+    numbers to the stick 4 times a second, so the stick never competes with your phone for the wheel, and it
+    can't change any wheel setting.
+    <div class="bands">
+      <span class="band g">Green · below alarm − 20</span>
+      <span class="band y">Yellow · getting close</span>
+      <span class="band r">Red · at your power alarm (beeps)</span>
+    </div>
+    <p class="muted" style="margin:0">The bands follow each wheel's power alarm in Noobie: with an 80 % alarm,
+      green is under 60 %, yellow 60–79 %, red 80 % and up.</p>
+  </div>
+
+  <h2>1. Load the firmware</h2>
+  <div class="card">
+    <ol>
+      <li>Use <strong>Chrome or Edge on a computer</strong> (Windows, Mac, Linux, or a Chromebook).</li>
+      <li>Plug the StickS3 in with a <strong>USB-C data cable</strong> (some cables only charge).</li>
+      <li>Click the button below and pick the StickS3 from the list. Tick <strong>Erase device</strong> if asked.</li>
+      <li>If it says it can't connect: hold the stick's <strong>power button</strong> until the
+        <strong>green light blinks</strong>, let go, and click the button again.</li>
+    </ol>
+    <p>
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate">Load Noobie Stick onto my StickS3</button>
+        <span slot="unsupported">This browser can't load firmware. Please use Chrome or Edge on a computer.</span>
+        <span slot="not-allowed">Loading firmware needs a secure page (https).</span>
+      </esp-web-install-button>
+    </p>
+    <p class="muted" style="margin:0">Firmware version: <span id="version">checking…</span></p>
+    <div class="note">This replaces whatever is on the stick now (for example EucBuddy). You can put that back
+      later from its own website.</div>
+  </div>
+
+  <h2>2. Pair it with Noobie</h2>
+  <div class="card">
+    <ol>
+      <li>Turn the stick on. It shows <em>Waiting for Noobie</em>.</li>
+      <li>In Noobie, open the <strong>Wheel</strong> tab, find <strong>Wrist display (Noobie Stick)</strong>, and tap
+        <strong>Find my stick</strong>.</li>
+      <li>Connect your wheel as usual. The stick shows your speed within a few seconds.</li>
+    </ol>
+    <p class="muted" style="margin:0">Noobie remembers the stick and reconnects to it by itself on every ride.</p>
+  </div>
+
+  <h2>3. Using it</h2>
+  <div class="card">
+    <ul>
+      <li><strong>Front button:</strong> Noobie says your speed, battery, load and Safe speed out loud.</li>
+      <li><strong>Side button:</strong> next screen: Ride → Load (whole screen in the load colour) → Info.</li>
+      <li><strong>Hold the side button:</strong> beeps on or off.</li>
+      <li><strong>Power button:</strong> press once to turn on, twice quickly to turn off. With no phone for 10
+        minutes, the stick turns itself off.</li>
+    </ul>
+    <p class="muted" style="margin:0">Charge it before each ride: it stays connected the whole time, so the small
+      battery lasts hours, not days.</p>
+  </div>
+
+  <p class="muted">Noobie.org is a hobby project, not affiliated with M5Stack, KingSong, Inmotion, EucBuddy or
+    EUC World. Ride with protective gear; Noobie's numbers are estimates.</p>
+</div>
+<script>
+  fetch("manifest.json", {cache: "no-store"})
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(m => { document.getElementById("version").textContent = m.version; })
+    .catch(() => { document.getElementById("version").textContent = "not built yet"; });
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "Noobie Stick",
+  "version": "not built yet",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "noobie-stick.bin", "offset": 0 } ] }
+  ]
+}
