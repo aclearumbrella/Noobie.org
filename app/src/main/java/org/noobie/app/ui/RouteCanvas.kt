@@ -30,6 +30,10 @@ fun RouteCanvas(
     modifier: Modifier = Modifier,
     /** Other routes drawn faintly underneath (all-routes heatmap). */
     background: List<List<Pair<Double, Double>>> = emptyList(),
+    /** Planned route (GPX), dashed white. */
+    planned: List<Pair<Double, Double>> = emptyList(),
+    /** Marked hazards, orange dots. */
+    hazards: List<Pair<Double, Double>> = emptyList(),
 ) {
     Canvas(modifier) {
         drawRect(Card)
@@ -46,7 +50,7 @@ fun RouteCanvas(
             gy += step
         }
 
-        val all = (if (current != null) route + current else route) + background.flatten()
+        val all = (if (current != null) route + current else route) + background.flatten() + planned
         if (all.isEmpty()) return@Canvas
 
         val minLat = all.minOf { it.first }
@@ -77,6 +81,25 @@ fun RouteCanvas(
                 path, Accent.copy(alpha = 0.35f),
                 style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
+        }
+        if (planned.size >= 2) {
+            val path = Path()
+            planned.forEachIndexed { i, p ->
+                val o = pt(p)
+                if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+            }
+            drawPath(
+                path, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f),
+                style = Stroke(
+                    width = 2.5.dp.toPx(), join = StrokeJoin.Round,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+                ),
+            )
+        }
+        hazards.forEach { h ->
+            if (h.first in minLat..maxLat && h.second in minLon..maxLon) {
+                drawCircle(androidx.compose.ui.graphics.Color(0xFFF5A524), radius = 5.dp.toPx(), center = pt(h))
+            }
         }
         if (route.size >= 2) {
             val path = Path()

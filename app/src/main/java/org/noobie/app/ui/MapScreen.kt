@@ -1,5 +1,18 @@
 package org.noobie.app.ui
 
+import org.noobie.app.ui.theme.Warning
+import org.noobie.app.trips.PlannedRoute
+import org.noobie.app.trips.HazardStore
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.OutlinedButton
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +52,24 @@ fun MapScreen(modifier: Modifier = Modifier) {
     val loc by LocationTracker.location.collectAsState()
     val settings by SettingsStore.settings.collectAsState()
     val context = LocalContext.current
+    val planned by PlannedRoute.route.collectAsState()
+    val hazardList by HazardStore.hazards.collectAsState()
+    val hazards = remember(hazardList) { hazardList.map { it.lat to it.lon } }
+    val plannedPts = planned?.points ?: emptyList()
+    var note by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            HazardStore.load(context)
+            PlannedRoute.load(context)
+        }
+    }
+    val pickGpx = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            note = PlannedRoute.import(context, uri)
+                ?: PlannedRoute.route.value?.let { "Loaded \"${it.name}\" · ${distanceText(it.lengthKm, settings.metric)}" } ?: ""
+        }
+    }
 
     Column(
         modifier = modifier
@@ -57,7 +88,7 @@ fun MapScreen(modifier: Modifier = Modifier) {
             val all = pieces
             when {
                 all == null -> Text("Loading your routes…", color = TextMuted)
-                all.isEmpty() -> Panel(Modifier.fillMaxWidth()) {
+                all.isEmpty() && plannedPts.isEmpty() && hazards.isEmpty() -> Panel(Modifier.fillMaxWidth()) {
                     Label("NOT RECORDING")
                     Text(
                         "Tap Start trip on the Ride screen to see your route here as you ride. " +
@@ -67,8 +98,9 @@ fun MapScreen(modifier: Modifier = Modifier) {
                 }
                 else -> {
                     Text(
-                        "All your routes. Roads you ride often look brighter. " +
-                            "Start a trip to follow your ride live.",
+                        "All your routes (roads you ride often look brighter)" +
+                            (if (plannedPts.isNotEmpty()) ", your planned route (dashed)" else "") +
+                            (if (hazards.isNotEmpty()) " and hazards (orange)" else "") + ".",
                         color = TextMuted, fontSize = 14.sp,
                     )
                     val allModifier = Modifier
@@ -77,11 +109,55 @@ fun MapScreen(modifier: Modifier = Modifier) {
                         .padding(bottom = 8.dp)
                         .clip(RoundedCornerShape(20.dp))
                     if (settings.streetMap) {
-                        StreetMap(emptyList(), null, follow = false, modifier = allModifier, background = all)
+                        StreetMap(
+                            emptyList(), null, follow = false, modifier = allModifier, background = all,
+                            planned = plannedPts, hazards = hazards,
+                        )
                     } else {
-                        RouteCanvas(emptyList(), null, allModifier, background = all)
+                        RouteCanvas(emptyList(), null, allModifier, background = all, planned = plannedPts, hazards = hazards)
                     }
                 }
+            }
+            // Route and hazard controls
+            Panel(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                Label("PLANNED ROUTE")
+                Text(
+                    planned?.let { "${it.name} · ${distanceText(it.lengthKm, settings.metric)}" }
+                        ?: "None. Load a .gpx file (from Komoot, Strava, RideWithGPS, gpx.studio…).",
+                    color = TextMain, fontSize = 14.sp,
+                )
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pickGpx.launch(arrayOf("*/*")) }, contentPadding = ChoicePadding) {
+                        Text(if (planned == null) "Load GPX route" else "Load another", color = TextMain)
+                    }
+                    if (planned != null) {
+                        OutlinedButton(onClick = { PlannedRoute.clear(context); note = "" }, contentPadding = ChoicePadding) {
+                            Text("Clear route", color = TextMain)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Label("HAZARDS")
+                Text(
+                    if (hazards.isEmpty()) "None marked. Hold the Noobie Stick's front button, or tap Mark hazard here " +
+                        "on this tab while riding. Noobie says \"Hazard ahead\" when you come near one."
+                    else "${hazards.size} marked. Noobie says \"Hazard ahead\" when you come near one.",
+                    color = TextMain, fontSize = 14.sp,
+                )
+                if (hazards.isNotEmpty()) {
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { HazardStore.deleteLast(context) }, contentPadding = ChoicePadding) {
+                            Text("Delete newest", color = TextMain)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (confirmClear) { HazardStore.clearAll(context); confirmClear = false } else confirmClear = true
+                            },
+                            contentPadding = ChoicePadding,
+                        ) { Text(if (confirmClear) "Tap again to clear all" else "Clear all", color = if (confirmClear) Warning else TextMain) }
+                    }
+                }
+                if (note.isNotEmpty()) Text(note, color = TextMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             }
             return@Column
         }
@@ -93,9 +169,18 @@ fun MapScreen(modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(20.dp))
         if (settings.streetMap) {
             // Follows your position (Sean's choice: always follow the route).
-            StreetMap(route, current, follow = true, modifier = mapModifier)
+            StreetMap(route, current, follow = true, modifier = mapModifier, planned = plannedPts, hazards = hazards)
         } else {
-            RouteCanvas(route, current, mapModifier)
+            RouteCanvas(route, current, mapModifier, planned = plannedPts, hazards = hazards)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = {
+                    note = if (HazardStore.markHere(context) != null) "Hazard marked." else "No GPS position yet. Try again in a moment."
+                },
+                contentPadding = ChoicePadding,
+            ) { Text("Mark hazard here", color = Warning) }
+            if (note.isNotEmpty()) Text(note, color = TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
         }
 
         val l = loc

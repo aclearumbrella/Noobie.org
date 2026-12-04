@@ -669,7 +669,7 @@ private fun StickPanel() {
         )
         Text(
             "An M5Stack StickS3 shows speed, battery and a green/yellow/red load bar. " +
-                "Noobie stays the only thing connected to the wheel. Big button: Noobie says your status. " +
+                "Noobie stays the only thing connected to the wheel. Front button: Noobie says your status; hold it to mark a hazard. " +
                 "Side button: next screen. Load the firmware from the Noobie website (Wrist display page).",
             color = TextMuted, fontSize = 12.sp,
         )
@@ -746,4 +746,4 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 }
 
 /** Tighter padding so four choice buttons fit on one row. */
-private val ChoicePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+internal val ChoicePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

@@ -73,6 +73,11 @@ object TripStore {
                 out.write(("trip,wheel\n" + picked.joinToString("") { "${it.first},${it.second}\n" }).toByteArray())
                 out.closeEntry()
             }
+            HazardStore.backupFile(context)?.let { h ->
+                out.putNextEntry(java.util.zip.ZipEntry("hazards.csv"))
+                h.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
         }
         share(context, zip, "application/zip")
         return true

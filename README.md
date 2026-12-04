@@ -45,6 +45,7 @@ If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lo
 - **Charging screen:** with the wheel switched on and parked, Noobie spots charging and shows the charging speed and time to 80 %, 90 % and full, and says when each is reached.
 - **Anti-theft guard:** leave the wheel on and connected; if it moves, is handled, or goes quiet, your phone sounds a loud alarm (and the Noobie Stick flashes).
 - **Noobie Stick (wrist display):** an M5Stack StickS3 shows speed, battery and a green/yellow/red load bar, with an emergency button that texts and calls your chosen contact. Flash it from the website.
+- **Hazards and planned routes:** mark a pothole with the Noobie Stick (or a button on the Map tab) and Noobie says "Hazard ahead" next time; load a GPX route from Komoot, Strava or gpx.studio and see it on the map while you ride.
 - **Back up all trips:** one zip file of every trip, saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
 - **Live data and diagnostics:** every value the wheel reports, plus a connection log.
 - **Runs in the background:** a foreground service keeps the connection, alarms and recording going with the screen off.
@@ -83,7 +84,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (116 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (122 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```

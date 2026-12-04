@@ -32,6 +32,9 @@ import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Sos
 import org.noobie.app.alerts.Charging
 import org.noobie.app.alerts.Guard
+import org.noobie.app.trips.HazardStore
+import org.noobie.app.trips.HazardWatch
+import org.noobie.app.trips.PlannedRoute
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
@@ -60,6 +63,7 @@ class RideService : Service() {
     private var wasFresh = false
     /** "GPS signal lost" was said and GPS hasn't come back yet. */
     private var gpsLostSaid = false
+    private val hazardWatch = HazardWatch()
     private var idleSinceMs = 0L
     private var lastModelSaveMs = 0L
 
@@ -72,6 +76,8 @@ class RideService : Service() {
         WheelLink.init(this)
         Sos.init(this)
         Guard.init(this)
+        HazardStore.load(this)
+        PlannedRoute.load(this)
         StickLink.start(this)
         createChannel()
     }
@@ -169,6 +175,14 @@ class RideService : Service() {
         // Auto-start a trip the first time fresh wheel data arrives (if the rider turned it on).
         if (fresh && !wasFresh && settings.autoStartTrip && !recording) startTrip()
         wasFresh = fresh
+
+        // "Hazard ahead": warn when riding up to a spot you marked.
+        if (fresh && settings.voiceOn) {
+            LocationTracker.location.value?.takeIf { now - it.time < 5_000 }?.let { l ->
+                hazardWatch.check(l.latitude, l.longitude, data!!.speedKmh, HazardStore.hazards.value)
+                    ?.let { Voice.speak("Hazard ahead.", urgent = true) }
+            }
+        }
 
         // Charging screen and anti-theft guard
         Charging.update(now, data, fresh)

@@ -41,6 +41,10 @@ fun StreetMap(
     follow: Boolean,
     modifier: Modifier = Modifier,
     background: List<List<Pair<Double, Double>>> = emptyList(),
+    /** A planned route (GPX), drawn as a dashed white line. */
+    planned: List<Pair<Double, Double>> = emptyList(),
+    /** Marked hazards, drawn as orange dots. */
+    hazards: List<Pair<Double, Double>> = emptyList(),
 ) {
     val context = LocalContext.current
     val holder = remember { MapHolder() }
@@ -81,6 +85,8 @@ fun StreetMap(
         update = {
             holder.route = route
             holder.background = background
+            holder.planned = planned
+            holder.hazards = hazards
             holder.current = current
             holder.follow = follow
             holder.push()
@@ -101,6 +107,16 @@ private fun loadStyle(map: MapLibreMap, url: String, holder: MapHolder) {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             )
         )
+        style.addSource(GeoJsonSource(SRC_PLAN))
+        style.addLayer(
+            LineLayer(LAYER_PLAN, SRC_PLAN).withProperties(
+                PropertyFactory.lineColor("#FFFFFF"),
+                PropertyFactory.lineOpacity(0.75f),
+                PropertyFactory.lineWidth(3f),
+                PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            )
+        )
         style.addSource(GeoJsonSource(SRC_START))
         style.addSource(GeoJsonSource(SRC_POS))
         style.addLayer(
@@ -117,6 +133,15 @@ private fun loadStyle(map: MapLibreMap, url: String, holder: MapHolder) {
                 PropertyFactory.circleRadius(6f),
                 PropertyFactory.circleStrokeColor(COLOR_GROUND),
                 PropertyFactory.circleStrokeWidth(3f),
+            )
+        )
+        style.addSource(GeoJsonSource(SRC_HAZ))
+        style.addLayer(
+            CircleLayer(LAYER_HAZ, SRC_HAZ).withProperties(
+                PropertyFactory.circleColor(COLOR_HAZARD),
+                PropertyFactory.circleRadius(6f),
+                PropertyFactory.circleStrokeColor(COLOR_WHITE),
+                PropertyFactory.circleStrokeWidth(1.5f),
             )
         )
         style.addLayer(
@@ -142,6 +167,10 @@ private class MapHolder {
     var route: List<Pair<Double, Double>> = emptyList()
     var background: List<List<Pair<Double, Double>>> = emptyList()
     private var shownBackground: List<List<Pair<Double, Double>>>? = null
+    var planned: List<Pair<Double, Double>> = emptyList()
+    private var shownPlanned: List<Pair<Double, Double>>? = null
+    var hazards: List<Pair<Double, Double>> = emptyList()
+    private var shownHazards: List<Pair<Double, Double>>? = null
     var current: Pair<Double, Double>? = null
     var follow = true
     var fitted = false
@@ -150,6 +179,8 @@ private class MapHolder {
 
     fun resetBackground() {
         shownBackground = null
+        shownPlanned = null
+        shownHazards = null
     }
 
     fun push() {
@@ -157,6 +188,24 @@ private class MapHolder {
         val s = style ?: return
         if (!s.isFullyLoaded) return
 
+        if (shownPlanned !== planned) {
+            shownPlanned = planned
+            s.getSourceAs<GeoJsonSource>(SRC_PLAN)?.setGeoJson(
+                FeatureCollection.fromFeatures(
+                    if (planned.size >= 2) {
+                        listOf(Feature.fromGeometry(LineString.fromLngLats(planned.map { Point.fromLngLat(it.second, it.first) })))
+                    } else {
+                        emptyList()
+                    }
+                )
+            )
+        }
+        if (shownHazards !== hazards) {
+            shownHazards = hazards
+            s.getSourceAs<GeoJsonSource>(SRC_HAZ)?.setGeoJson(
+                FeatureCollection.fromFeatures(hazards.map { Feature.fromGeometry(Point.fromLngLat(it.second, it.first)) })
+            )
+        }
         if (shownBackground !== background) {
             // Only rebuilt when the list changes: it can hold every trip ever recorded.
             shownBackground = background
@@ -194,9 +243,9 @@ private class MapHolder {
             } else {
                 m.easeCamera(CameraUpdateFactory.newLatLng(target), 800)
             }
-        } else if (!fitted && (route.size >= 2 || background.any { it.size >= 2 })) {
+        } else if (!fitted && (route.size >= 2 || background.any { it.size >= 2 } || planned.size >= 2)) {
             // Saved trip (or all routes): show everything once.
-            val all = route + background.flatten()
+            val all = route + background.flatten() + planned
             val bounds = LatLngBounds.Builder()
                 .includes(all.map { LatLng(it.first, it.second) })
                 .build()
@@ -210,6 +259,11 @@ private class MapHolder {
 private const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 private const val STYLE_FALLBACK = "https://tiles.openfreemap.org/styles/liberty"
 
+private const val SRC_PLAN = "noobie-plan"
+private const val LAYER_PLAN = "noobie-plan-line"
+private const val SRC_HAZ = "noobie-hazards"
+private const val LAYER_HAZ = "noobie-hazard-dots"
+private const val COLOR_HAZARD = "#F5A524"
 private const val SRC_ALL = "noobie-all"
 private const val LAYER_ALL = "noobie-all-lines"
 private const val SRC_ROUTE = "noobie-route"

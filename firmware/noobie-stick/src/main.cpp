@@ -8,7 +8,8 @@
 //   1. Ride  — big speed, battery, Safe speed, green/yellow/red load bar
 //   2. Load  — the whole screen is the load colour, with the load % in big numbers
 //   3. Info  — trip distance, temperature, alarm, recording / GPS
-// Front button: Noobie says your status out loud. Hold the side button: beeps on/off.
+// Front button: Noobie says your status out loud. Hold the front button 1.5 s: mark a hazard
+// (pothole, glass...) on your map. Hold the side button: beeps on/off.
 // EMERGENCY: hold BOTH buttons for 3 seconds. Noobie counts down 10 s (any button cancels),
 // then texts your emergency contact your location and calls them.
 // GUARD: when the phone's anti-theft guard goes off, the stick flashes red and beeps;
@@ -341,6 +342,7 @@ static bool bothDown = false, sosRequested = false, suppressButtons = false;
 static uint32_t bothSinceMs = 0, sosPendingUntilMs = 0, noPhoneUntilMs = 0;
 static int lastSosSecond = 0;
 static uint32_t lastGuardBeepMs = 0;
+static uint32_t hazardShownUntilMs = 0;
 static const uint32_t STALE_MS = 2000;             // no packet for 2 s = no live data
 static const uint32_t POWER_OFF_MS = 10UL * 60 * 1000;  // no phone for 10 min = switch off
 
@@ -409,7 +411,13 @@ void loop() {
     }
   } else if (!ignore) {
     if (M5.BtnA.wasClicked()) sendButton(A_SHORT);
-    if (M5.BtnA.wasHold()) sendButton(A_LONG);
+    if (M5.BtnA.wasHold()) {        // hold front button: mark a hazard on the map
+      sendButton(A_LONG);
+      hazardShownUntilMs = now + 1500;
+      M5.Speaker.tone(1500, 80);
+      delay(100);
+      M5.Speaker.tone(2500, 120);
+    }
     if (M5.BtnB.wasClicked()) {
       screenNo = (screenNo + 1) % SCREENS;
       sendButton(B_SHORT);
@@ -443,6 +451,8 @@ void loop() {
     if (i.sos >= 1 && i.sos <= 10 && i.sos != lastSosSecond) M5.Speaker.tone(2400, 120);
     lastSosSecond = i.sos;
     drawSos(i.sos);
+  } else if (now < hazardShownUntilMs) {
+    drawCentre(C_YELLOW, C_GROUND, "HAZARD", "Marking it on your map", "");
   } else if (now < sosPendingUntilMs) {
     drawCentre(C_RED, C_TEXT, "SOS", "Asking Noobie...", "Press any button to CANCEL");
   } else if (!phoneConnected) {

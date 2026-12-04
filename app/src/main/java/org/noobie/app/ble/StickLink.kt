@@ -26,6 +26,7 @@ import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Sos
 import org.noobie.app.alerts.Guard
 import org.noobie.app.alerts.Voice
+import org.noobie.app.trips.HazardStore
 import org.noobie.app.trips.LocationTracker
 import org.noobie.app.trips.TripRecorder
 import org.noobie.app.wheel.Units
@@ -276,8 +277,11 @@ object StickLink {
                 StickPacket.Button.SOS_CANCEL -> Sos.cancel()
                 // Big front button: say how things are.
                 StickPacket.Button.A_SHORT -> Voice.speak(statusText(System.currentTimeMillis()))
-                // Reserved for hazard marking (next version): for now, also the status.
-                StickPacket.Button.A_LONG -> Voice.speak(statusText(System.currentTimeMillis()))
+                // Hold the front button: mark a hazard (pothole, glass...) where you are.
+                StickPacket.Button.A_LONG -> {
+                    val h = HazardStore.markHere(appContext)
+                    Voice.speak(if (h != null) "Hazard marked." else "No GPS position. Hazard not marked.")
+                }
                 // Side button presses only change the stick's own screen.
                 StickPacket.Button.B_SHORT, StickPacket.Button.B_LONG -> Unit
             }
