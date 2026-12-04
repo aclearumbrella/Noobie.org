@@ -130,13 +130,35 @@ object Sos {
             battery = WheelLink.wheelData.value?.takeIf { it.voltageKnown }?.batteryPercent,
             nowMs = System.currentTimeMillis(),
         )
-        val texted = sendText(number, text)
+        val who = name.ifBlank { "your contact" }
+        // From here on it can't be cancelled: the stick shows SOS SENT.
+        _state.value = State(Phase.SENT, message = "Sending the emergency text…")
+        Voice.speak("Sending emergency text.", urgent = true)
+        // Text first, and only start the call once the phone says the text went out (or after
+        // 20 s): starting a call straight away can stop the text on some phones and networks.
+        val handedOver = sendText(number, text) { ok ->
+            lastTextOk = ok
+            finishWithCall(number, who, if (ok) "Text sent." else "The text didn't go through.")
+        }
+        if (!handedOver) {
+            lastTextOk = false
+            val why = if (!granted(appContext, Manifest.permission.SEND_SMS))
+                "Android blocked the text. In Noobie's App info, allow restricted settings, then SMS."
+            else "Couldn't send the text."
+            finishWithCall(number, who, why)
+        }
+    }
+
+    /** Result of the last emergency text: true sent, false failed, null not tried. Shown on the Wheel tab. */
+    @Volatile var lastTextOk: Boolean? = null
+        private set
+
+    private fun finishWithCall(number: String, who: String, textResult: String) {
         val called = call(number)
         when {
-            texted && called -> done("Text sent. Calling ${name.ifBlank { "your contact" }}.")
-            texted -> done("Text sent, but Noobie couldn't start the call. Allow Phone for Noobie in Settings.")
-            called -> done("Couldn't send the text. Calling ${name.ifBlank { "your contact" }}.")
-            else -> fail("Couldn't text or call. Allow SMS and Phone for Noobie, and check your signal.")
+            called -> done("$textResult Calling $who.")
+            lastTextOk == true -> done("$textResult Noobie couldn't start the call. Allow Phone for Noobie.")
+            else -> fail("$textResult Noobie couldn't call either. Call for help yourself.")
         }
     }
 
@@ -157,27 +179,68 @@ object Sos {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java)
         else SmsManager.getDefault()
 
-    /** Sends a (possibly long) text. Returns false if it couldn't be handed to the phone. */
-    @SuppressLint("MissingPermission")
-    fun sendText(number: String, text: String): Boolean {
+    /**
+     * Sends a (possibly long) text. Returns false if it couldn't even be handed to the phone.
+     * [onResult] is called once (on the main thread) with true when every part was sent, false if
+     * any part failed, or after 20 s with whatever is known by then.
+     */
+    @SuppressLint("MissingPermission", "UnspecifiedRegisterReceiverFlag")
+    fun sendText(number: String, text: String, onResult: ((Boolean) -> Unit)? = null): Boolean {
         if (!granted(appContext, Manifest.permission.SEND_SMS)) return false
         return try {
             val sms = smsManager(appContext) ?: return false
             val parts = sms.divideMessage(text)
-            if (parts.size == 1) sms.sendTextMessage(number, null, text, null, null)
-            else sms.sendMultipartTextMessage(number, null, parts, null, null)
+            val action = "org.noobie.app.SOS_SENT." + System.nanoTime()
+            var waiting = parts.size
+            var allOk = true
+            var finished = false
+            lateinit var receiver: android.content.BroadcastReceiver
+            fun finish(ok: Boolean) {
+                if (finished) return
+                finished = true
+                try { appContext.unregisterReceiver(receiver) } catch (_: Exception) {}
+                onResult?.invoke(ok)
+            }
+            receiver = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, i: android.content.Intent) {
+                    if (resultCode != android.app.Activity.RESULT_OK) allOk = false
+                    waiting--
+                    if (waiting <= 0) finish(allOk)
+                }
+            }
+            val filter = android.content.IntentFilter(action)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+            val sent = ArrayList<android.app.PendingIntent>()
+            parts.forEachIndexed { n, _ ->
+                sent.add(
+                    android.app.PendingIntent.getBroadcast(
+                        appContext, n, android.content.Intent(action).setPackage(appContext.packageName),
+                        android.app.PendingIntent.FLAG_IMMUTABLE,
+                    )
+                )
+            }
+            if (parts.size == 1) sms.sendTextMessage(number, null, text, sent[0], null)
+            else sms.sendMultipartTextMessage(number, null, parts, sent, null)
+            handler.postDelayed({ finish(allOk && waiting <= 0) }, 20_000)
             true
         } catch (_: Exception) {
             false
         }
     }
 
-    /** The test button on the Wheel tab. */
-    fun sendTest(context: Context): Boolean {
+    fun canText(context: Context) = granted(context, Manifest.permission.SEND_SMS)
+    fun canCall(context: Context) = granted(context, Manifest.permission.CALL_PHONE)
+
+    /** The test button on the Wheel tab. [onResult] says whether the phone actually sent it. */
+    fun sendTest(context: Context, onResult: (Boolean) -> Unit): Boolean {
         init(context)
         val number = SosText.cleanNumber(SettingsStore.sosNumber())
         if (!SosText.looksLikeNumber(number)) return false
-        return sendText(number, SosText.test(SettingsStore.sosName()))
+        return sendText(number, SosText.test(SettingsStore.sosName()), onResult)
     }
 
     @SuppressLint("MissingPermission")

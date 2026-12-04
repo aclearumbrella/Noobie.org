@@ -591,16 +591,57 @@ private fun SosPanel() {
             ) { Text("Save", color = TextMain) }
             OutlinedButton(
                 onClick = {
-                    note = if (Sos.sendTest(context)) "Test text sent. Ask them if it arrived."
-                    else "Couldn't send. Save a number and allow SMS first."
+                    note = if (Sos.sendTest(context) { ok ->
+                            note = if (ok) "Test text sent. Ask them if it arrived."
+                            else "The phone couldn't send it (no signal, or texting blocked by your carrier)."
+                        }
+                    ) "Sending test text…"
+                    else "Couldn't send. Save a number and allow SMS first (see below)."
                 },
-                enabled = permsOk && SosText.looksLikeNumber(SettingsStore.sosNumber()),
+                enabled = SosText.looksLikeNumber(SettingsStore.sosNumber()),
                 contentPadding = ChoicePadding,
             ) { Text("Send a test text", color = TextMain) }
         }
         if (note.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(note, color = TextMuted, fontSize = 13.sp)
+        }
+        // What Android currently allows. Re-checked every 2 s while this panel is on screen,
+        // so it updates when you come back from Noobie's App info.
+        var canText by remember { mutableStateOf(Sos.canText(context)) }
+        var canCall by remember { mutableStateOf(Sos.canCall(context)) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            while (true) {
+                canText = Sos.canText(context)
+                canCall = Sos.canCall(context)
+                permsOk = canText && canCall
+                kotlinx.coroutines.delay(2_000)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Texting: " + (if (canText) "allowed" else "BLOCKED") + "  ·  Calling: " + (if (canCall) "allowed" else "BLOCKED"),
+            color = if (canText && canCall) TextMain else Warning, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        )
+        if (!canText || !canCall) {
+            Text(
+                "Android blocks texting for apps installed from a file (not the Play Store) until you allow it: " +
+                    "tap the button below, then the ⋮ menu (top right) → Allow restricted settings → confirm. " +
+                    "Then Permissions → SMS → Allow, and Phone → Allow. If you don't see Allow restricted settings, " +
+                    "first tap Permissions → SMS once (it will say it's blocked), go back, and look again.",
+                color = TextMuted, fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                contentPadding = ChoicePadding,
+            ) { Text("Open Noobie's App info", color = TextMain) }
         }
     }
 }
