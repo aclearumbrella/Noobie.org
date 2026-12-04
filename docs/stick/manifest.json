@@ -1,6 +1,6 @@
 {
   "name": "Noobie Stick",
-  "version": "2026.12.04-aa9f11e",
+  "version": "2026.12.04-391732d",
   "new_install_prompt_erase": true,
   "builds": [
     { "chipFamily": "ESP32-S3", "parts": [ { "path": "noobie-stick.bin", "offset": 0 } ] }
