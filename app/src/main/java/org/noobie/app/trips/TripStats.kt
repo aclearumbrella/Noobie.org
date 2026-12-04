@@ -18,7 +18,20 @@ data class TripStats(
     val thisMonthTrips: Int = 0,
     /** Battery points used per 10 km, from trips that know start and end battery (null = unknown). */
     val batteryPer10Km: Double? = null,
+    /** Personal records. */
+    val best0to20mphSec: Double? = null,
+    val best0to30kmhSec: Double? = null,
+    val longestRidingSec: Long = 0,
+    /** Energy per km over trips that know it; null = wheel doesn't report current. */
+    val whPerKm: Double? = null,
+    /** Battery-size estimates (Wh), oldest first, from trips that used at least 15 %. */
+    val capacityEstimates: List<Double> = emptyList(),
 ) {
+    /** Average of the 3 most recent battery-size estimates (smooths out one odd ride). */
+    val capacityRecentWh: Double? get() = capacityEstimates.takeLast(3).takeIf { it.isNotEmpty() }?.average()
+    /** Average of the 3 oldest estimates, only when there are at least 6 (so "then" and "now" differ). */
+    val capacityEarlyWh: Double? get() = capacityEstimates.takeIf { it.size >= 6 }?.take(3)?.average()
+
     val avgRidingSpeedKmh: Double get() = if (ridingSec > 0) distanceKm / (ridingSec / 3600.0) else 0.0
 
     companion object {
@@ -56,6 +69,15 @@ data class TripStats(
                 thisMonthKm = thisMonth.sumOf { it.distanceKm },
                 thisMonthTrips = thisMonth.size,
                 batteryPer10Km = if (usedKm > 0) usedPts / usedKm * 10.0 else null,
+                best0to20mphSec = all.mapNotNull { it.best0to20mphSec }.minOrNull(),
+                best0to30kmhSec = all.mapNotNull { it.best0to30kmhSec }.minOrNull(),
+                longestRidingSec = all.maxOf { it.ridingSec },
+                whPerKm = all.filter { it.energyWh != null && it.distanceKm >= 1.0 }.let { e ->
+                    val km = e.sumOf { it.distanceKm }
+                    if (km > 0) e.sumOf { it.energyWh!! } / km else null
+                },
+                capacityEstimates = all.filter { it.capacityEstimateWh != null }
+                    .sortedBy { it.startMs }.map { it.capacityEstimateWh!! },
             )
         }
 

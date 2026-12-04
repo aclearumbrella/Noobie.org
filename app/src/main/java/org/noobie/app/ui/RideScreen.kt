@@ -1,5 +1,15 @@
 package org.noobie.app.ui
 
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import org.noobie.app.wheel.ChargeEstimator
+import org.noobie.app.alerts.Guard
+import org.noobie.app.alerts.Charging
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +54,7 @@ import org.noobie.app.ui.theme.Accent
 import org.noobie.app.ui.theme.Border
 import org.noobie.app.ui.theme.Card
 import org.noobie.app.ui.theme.Critical
+import org.noobie.app.ui.theme.Ground
 import org.noobie.app.ui.theme.NoobieTheme
 import org.noobie.app.ui.theme.NumberStyle
 import org.noobie.app.ui.theme.OnAccent
@@ -86,6 +97,9 @@ fun RideScreen(
     waitingForData: Boolean = false,
 ) {
     val m = LocalMetric.current
+    val charge by Charging.state.collectAsState()
+    val guard by Guard.state.collectAsState()
+    var guardNote by remember { mutableStateOf("") }
     // Fit any phone: big numbers shrink on shorter screens (or with a large system font, e.g. Samsung's
     // default), and if it still doesn't fit, the middle scrolls. Start trip always stays on screen.
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -103,9 +117,11 @@ fun RideScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp * fit),
             ) {
+                if (guard.phase == Guard.Phase.ALARM) GuardAlarmPanel(guard.reason) { Guard.disarm() }
                 if (noWheel) {
                     NoWheelPanel(linkText, onLinkClick, unsupported, waitingForData)
                 } else {
+                    charge?.let { ChargingPanel(it, fit) }
                     SpeedPanel(data, stale, limitKmh ?: safeKmh, isLimit = limitKmh != null, metric = m, fit = fit)
                     BatteryPanel(data, fit)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -118,10 +134,33 @@ fun RideScreen(
                     }
                 }
             }
+            if (guardNote.isNotEmpty()) {
+                Text(guardNote, color = Warning, fontSize = 14.sp)
+                LaunchedEffect(guardNote) {
+                    kotlinx.coroutines.delay(5_000)
+                    guardNote = ""
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Anti-theft guard: only offered while parked and not recording.
+            if (!tripRecording || guard.phase != Guard.Phase.OFF) {
+                val on = guard.phase != Guard.Phase.OFF
+                OutlinedButton(
+                    onClick = {
+                        if (on) Guard.disarm()
+                        else Guard.arm(data.takeIf { !noWheel }, !noWheel && !stale)?.let { guardNote = it }
+                    },
+                    modifier = Modifier.height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (on) Warning else Border),
+                ) {
+                    Text(if (on) "Guard ON" else "Guard", color = if (on) Warning else TextMain, fontWeight = FontWeight.SemiBold)
+                }
+            }
             Button(
                 onClick = onTripClick,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(1f)
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = if (tripRecording) {
@@ -134,10 +173,66 @@ fun RideScreen(
                     if (tripRecording) "Stop trip · $tripStatus" else "Start trip",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
             }
             Spacer(Modifier.height(4.dp))
         }
+    }
+}
+
+/** Charging: battery %, charging speed and time to 80 %, 90 % and full. */
+@Composable
+private fun ChargingPanel(e: ChargeEstimator.Estimate, fit: Float) {
+    Panel(Modifier.fillMaxWidth()) {
+        Label(if (e.full) "CHARGED" else "CHARGING")
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("${e.percent}", color = Accent, fontSize = bigNumber(56f, fit), fontWeight = FontWeight.Bold)
+            Text(" %", color = TextMuted, fontSize = 20.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Spacer(Modifier.weight(1f))
+            e.ratePerHour?.let {
+                Text("+${it.toInt()} % / hour", color = TextMain, fontSize = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
+            }
+        }
+        val lines = buildList {
+            fun eta(label: String, target: Int, minutes: Int?) {
+                if (e.percent < target && minutes != null) add("$label in ${ChargeEstimator.duration(minutes)}")
+            }
+            eta("80 %", 80, e.minutesTo80)
+            eta("90 %", 90, e.minutesTo90)
+            eta("Full", 100, e.minutesToFull)
+        }
+        Text(
+            when {
+                e.full -> "Full. You can unplug the charger."
+                lines.isEmpty() -> "Measuring charging speed (takes about 5 minutes)…"
+                else -> lines.joinToString("  ·  ")
+            },
+            color = TextMuted, fontSize = 14.sp,
+        )
+    }
+}
+
+/** The guard went off: big, red, impossible to miss, with one button to stop it. */
+@Composable
+private fun GuardAlarmPanel(reason: String, onStop: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Critical)
+            .padding(18.dp),
+    ) {
+        Text("GUARD ALARM", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(reason, color = TextMain, fontSize = 16.sp)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onStop,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = TextMain, contentColor = Ground),
+        ) { Text("Stop alarm", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
     }
 }
 

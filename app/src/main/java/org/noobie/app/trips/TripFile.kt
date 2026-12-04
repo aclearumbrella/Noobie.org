@@ -59,7 +59,33 @@ data class TripSummary(
     val speedCalibration: Double = 1.0,
     /** Seconds of good GPS the calibration is based on. */
     val calibrationSeconds: Int = 0,
+    /** Quickest standing start to 20 mph (32.19 km/h) in this trip, seconds; null = none. */
+    val best0to20mphSec: Double? = null,
+    /** Quickest standing start to 30 km/h, seconds; null = none. */
+    val best0to30kmhSec: Double? = null,
+    /** Energy taken from the battery (volts × amps over time), Wh; null = wheel doesn't report current. */
+    val energyWh: Double? = null,
 ) {
+    /** Watt-hours per km ridden; null if unknown. */
+    val whPerKm: Double? get() = energyWh?.takeIf { distanceKm >= 1.0 }?.let { it / distanceKm }
+
+    /**
+     * Rough battery size from this trip: energy used ÷ fraction of battery used. Only for trips
+     * that used at least 15 % (shorter ones are too noisy). Noobie's battery % is estimated from
+     * voltage, so treat this as a trend to compare between similar rides, not an exact number.
+     */
+    val capacityEstimateWh: Double?
+        get() {
+            val a = batteryStart ?: return null
+            val b = batteryEnd ?: return null
+            val e = energyWh ?: return null
+            val used = a - b
+            // A full battery reads 100 % for a while before it really drops, so rides that start
+            // at 99-100 % would make the battery look far bigger than it is (Dec 2, 2026: 2171 Wh).
+            if (a >= 99) return null
+            return if (used >= TripFile.MIN_PERCENT_FOR_CAPACITY) e / (used / 100.0) else null
+        }
+
     val durationSec: Long get() = max(0L, (endMs - startMs) / 1000)
     val avgRidingSpeedKmh: Double get() = if (ridingSec > 0) distanceKm / (ridingSec / 3600.0) else 0.0
     val hasRoute: Boolean get() = routePoints >= 2
@@ -92,6 +118,15 @@ class TripAccumulator {
     private var spinKm = 0.0
     /** Real ÷ wheel speed, one per second of good GPS while moving steadily. */
     private val speedRatios = ArrayList<Double>()
+    // Standing-start runs: time of the last moment the wheel was (nearly) standing still.
+    private var standingMs: Long? = null
+    private var launch20Done = false
+    private var launch30Done = false
+    private var best20: Double? = null
+    private var best30: Double? = null
+    // Energy
+    private var energyWs = 0.0
+    private var energySeen = false
 
     /** Returns true if this point added a new spot to the route (for live map drawing). */
     fun add(p: TripPoint): Boolean {
@@ -118,6 +153,41 @@ class TripAccumulator {
             if (dt > 0 && speed > TripFile.MOVING_KMH) ridingMs += dt
         }
         if (!spinning) top = max(top, speed)
+
+        // Standing-start runs (0–20 mph and 0–30 km/h), from wheel speed, ignoring free spins.
+        p.wheelSpeedKmh?.let { sp ->
+            if (spinning) {
+                standingMs = null
+            } else if (sp < TripFile.STANDING_KMH) {
+                standingMs = p.timeMs
+                launch20Done = false
+                launch30Done = false
+            } else {
+                val start = standingMs
+                val ps = prev?.wheelSpeedKmh
+                if (start != null && ps != null && prev != null) {
+                    fun crossing(target: Double): Double? {
+                        if (sp < target || ps >= target || sp <= ps) return null
+                        val tCross = prev.timeMs + (target - ps) / (sp - ps) * (p.timeMs - prev.timeMs)
+                        val sec = (tCross - start) / 1000.0
+                        return sec.takeIf { it > 0 && it <= TripFile.LAUNCH_MAX_SEC }
+                    }
+                    if (!launch30Done) crossing(TripFile.KMH_30)?.let { best30 = min(best30 ?: it, it); launch30Done = true }
+                    if (!launch20Done) crossing(TripFile.KMH_20MPH)?.let { best20 = min(best20 ?: it, it); launch20Done = true }
+                }
+            }
+        }
+
+        // Energy: volts × amps, second by second (regen counts back in). Gaps over 5 s don't count.
+        val v = p.voltage
+        val a = p.currentA
+        if (v != null && a != null && prev != null && prev.voltage != null && prev.currentA != null) {
+            val dt = min(p.timeMs - prev.timeMs, 5_000L) / 1000.0
+            if (dt > 0) {
+                energyWs += v * a * dt
+                energySeen = true
+            }
+        }
 
         p.wheelTotalKm?.let {
             if (firstWheelKm == null) firstWheelKm = it
@@ -186,6 +256,9 @@ class TripAccumulator {
             wheelName = wheelName,
             speedCalibration = if (speedRatios.isEmpty()) 1.0 else speedRatios.sorted()[speedRatios.size / 2],
             calibrationSeconds = speedRatios.size,
+            best0to20mphSec = best20,
+            best0to30kmhSec = best30,
+            energyWh = if (energySeen) max(0.0, energyWs / 3600.0) else null,
         )
     }
 
@@ -215,6 +288,14 @@ object TripFile {
     const val SPIN_END_KMH = 5.0
     /** No GPS distance is counted across a gap longer than this (ms). */
     const val GPS_GAP_MS = 10_000L
+    /** Below this (km/h) the wheel counts as standing still, for standing-start runs. */
+    const val STANDING_KMH = 2.0
+    const val KMH_20MPH = 32.18688
+    const val KMH_30 = 30.0
+    /** A "standing start" that takes longer than this (s) wasn't a real run. */
+    const val LAUNCH_MAX_SEC = 20.0
+    /** A trip must use this much battery (%) for a battery-size estimate. */
+    const val MIN_PERCENT_FOR_CAPACITY = 15
 
     fun row(p: TripPoint): String = listOf(
         p.timeMs.toString(),

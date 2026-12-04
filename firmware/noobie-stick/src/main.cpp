@@ -11,6 +11,8 @@
 // Front button: Noobie says your status out loud. Hold the side button: beeps on/off.
 // EMERGENCY: hold BOTH buttons for 3 seconds. Noobie counts down 10 s (any button cancels),
 // then texts your emergency contact your location and calls them.
+// GUARD: when the phone's anti-theft guard goes off, the stick flashes red and beeps;
+// any button stops it.
 //
 // Packet layout must match app/src/main/java/org/noobie/app/ble/StickPacket.kt.
 // Licence: AGPL-3.0.
@@ -48,6 +50,7 @@ struct Info {
   float trip = 0;
   int speedAlert = 0;
   int sos = 0;              // 0 none, 1-10 countdown, 200 sent, 201 cancelled, 202 failed
+  int guard = 0;            // 0 off, 1 on, 2 alarm
 };
 
 static portMUX_TYPE packetLock = portMUX_INITIALIZER_UNLOCKED;
@@ -75,6 +78,7 @@ static bool decode(const uint8_t *b, Info &i) {
   i.trip = u16(b, 11) / 10.0f;
   i.speedAlert = b[13];
   i.sos = b[14];
+  i.guard = b[15];
   return true;
 }
 
@@ -214,7 +218,11 @@ static void drawRide(const Info &i) {
     canvas.setTextColor(C_MUTED);
     canvas.drawString("--%", 6, 4);
   }
-  if (i.safeSpeed > 0) {
+  if (i.guard == 1) {
+    canvas.setTextDatum(top_center);
+    canvas.setTextColor(C_YELLOW);
+    canvas.drawString("GUARD ON", 120, 4);
+  } else if (i.safeSpeed > 0) {
     canvas.setTextDatum(top_center);
     canvas.setTextColor(C_ACCENT);
     canvas.drawString("SAFE " + String((int)lroundf(i.safeSpeed)), 120, 4);
@@ -332,6 +340,7 @@ static uint32_t lastPhoneSeenMs = 0;
 static bool bothDown = false, sosRequested = false, suppressButtons = false;
 static uint32_t bothSinceMs = 0, sosPendingUntilMs = 0, noPhoneUntilMs = 0;
 static int lastSosSecond = 0;
+static uint32_t lastGuardBeepMs = 0;
 static const uint32_t STALE_MS = 2000;             // no packet for 2 s = no live data
 static const uint32_t POWER_OFF_MS = 10UL * 60 * 1000;  // no phone for 10 min = switch off
 
@@ -422,6 +431,13 @@ void loop() {
     drawHoldProgress(now - bothSinceMs);
   } else if (now < noPhoneUntilMs) {
     drawCentre(C_YELLOW, C_GROUND, "NO PHONE", "SOS can't be sent", "Call for help yourself");
+  } else if (fresh && i.guard == 2) {
+    bool flash = (now / 400) % 2 == 0;
+    drawCentre(flash ? C_RED : C_GROUND, C_TEXT, "ALARM", "Check your wheel!", "Any button stops it");
+    if (now - lastGuardBeepMs > 900) {
+      M5.Speaker.tone(3200, 400);
+      lastGuardBeepMs = now;
+    }
   } else if (fresh && i.sos != 0) {
     sosPendingUntilMs = 0;
     if (i.sos >= 1 && i.sos <= 10 && i.sos != lastSosSecond) M5.Speaker.tone(2400, 120);

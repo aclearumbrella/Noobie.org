@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Sos
+import org.noobie.app.alerts.Guard
 import org.noobie.app.alerts.Voice
 import org.noobie.app.trips.LocationTracker
 import org.noobie.app.trips.TripRecorder
@@ -250,6 +251,7 @@ object StickLink {
             tripDistance = Units.distance(TripRecorder.state.value.summary.distanceKm, m),
             speedAlert = Units.speed(s.speedAlertKmh, m),
             sos = Sos.stickCode(),
+            guard = Guard.stickCode(),
         )
     }
 
@@ -259,6 +261,11 @@ object StickLink {
         if (uuid != StickPacket.BUTTON || value.isEmpty()) return
         val button = StickPacket.Button.of(value[0].toInt() and 0xFF) ?: return
         handler.post {
+            // Guard alarm going off: any button on the stick stops it.
+            if (Guard.state.value.phase == Guard.Phase.ALARM && button != StickPacket.Button.SOS) {
+                Guard.disarm()
+                return@post
+            }
             // During the emergency countdown, any button cancels it.
             if (Sos.state.value.phase == Sos.Phase.COUNTDOWN && button != StickPacket.Button.SOS) {
                 Sos.cancel()

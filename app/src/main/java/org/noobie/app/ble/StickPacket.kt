@@ -62,13 +62,15 @@ object StickPacket {
         val speedAlert: Double = 0.0,
         /** Emergency: 0 none, 1-10 seconds left, 200 sent, 201 cancelled, 202 failed. */
         val sos: Int = 0,
+        /** Anti-theft guard: 0 off, 1 on, 2 alarm. */
+        val guard: Int = 0,
     )
 
     /**
      * Byte layout (little-endian):
      *  0 version · 1 flags · 2-3 speed ×10 · 4 battery % · 5 load % · 6 power alarm %
      *  7-8 safe speed ×10 (0 = unknown) · 9-10 temperature (signed, whole degrees)
-     *  11-12 trip distance ×10 · 13 speed alert (whole units) · 14 emergency state · 15 reserved
+     *  11-12 trip distance ×10 · 13 speed alert (whole units) · 14 emergency state · 15 guard (0 off, 1 on, 2 alarm)
      * Unknown battery/load = 255. Temperature unknown = -32768.
      */
     fun encode(i: Info): ByteArray {
@@ -90,6 +92,7 @@ object StickPacket {
         putU16(b, 11, tenths(i.tripDistance))
         b[13] = i.speedAlert.roundToInt().coerceIn(0, 255).toByte()
         b[14] = i.sos.coerceIn(0, 255).toByte()
+        b[15] = i.guard.coerceIn(0, 2).toByte()
         return b
     }
 
@@ -113,6 +116,7 @@ object StickPacket {
             tripDistance = getU16(b, 11) / 10.0,
             speedAlert = u8(13).toDouble(),
             sos = u8(14),
+            guard = u8(15),
         )
     }
 

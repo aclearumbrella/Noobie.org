@@ -185,4 +185,26 @@ class TripFileTest {
         assertEquals(0.0, s.gpsDistanceKm, 0.0001)
         assertEquals(2, s.routePoints)
     }
+
+    @Test
+    fun standingStartTimesAndEnergy() {
+        // Stand, then speed up 3 km/h per second: 30 km/h at 10 s, 20 mph (32.19) at about 10.7 s.
+        val pts = ArrayList<TripPoint>()
+        var t = 0L
+        repeat(5) { pts.add(TripPoint(timeMs = t, wheelSpeedKmh = 0.0, voltage = 80.0, currentA = 0.0)); t += 1000 }
+        for (i in 1..15) { pts.add(TripPoint(timeMs = t, wheelSpeedKmh = 3.0 * i, voltage = 80.0, currentA = 10.0)); t += 1000 }
+        val s = TripFile.summarize(pts)
+        assertEquals(10.0, s.best0to30kmhSec!!, 0.05)
+        assertEquals(10.73, s.best0to20mphSec!!, 0.05)
+        // 15 s at 800 W = 3.33 Wh
+        assertEquals(3.33, s.energyWh!!, 0.05)
+    }
+
+    @Test
+    fun capacityNeedsFifteenPercentAndNotAFullStart() {
+        fun sum(b0: Int, b1: Int) = TripSummary(batteryStart = b0, batteryEnd = b1, energyWh = 336.0, distanceKm = 13.0)
+        assertEquals(1120.0, sum(86, 56).capacityEstimateWh!!, 0.5)   // Dec 3 noon S18 ride
+        assertEquals(null, sum(100, 70).capacityEstimateWh)          // starts full: unreliable
+        assertEquals(null, sum(60, 50).capacityEstimateWh)           // only 10 %
+    }
 }

@@ -1,5 +1,6 @@
 package org.noobie.app.ui
 
+import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -219,6 +220,17 @@ private fun Totals(all: List<TripSummary>, title: String) {
                 val per10 = if (m) per10Km else per10Km * 1.609344
                 StatRow("Battery use", "about ${fmt(per10, 0)} % per 10 $unit")
             }
+            // Personal records
+            launchSec(st.best0to20mphSec, st.best0to30kmhSec, m)?.let { StatRow("Best " + launchLabel(m), "%.1f s".format(it)) }
+            if (st.longestRidingSec > 0) StatRow("Longest riding time", duration(st.longestRidingSec))
+            st.whPerKm?.let { StatRow("Energy use", whPer(it, m)) }
+            st.capacityRecentWh?.let { now ->
+                val then = st.capacityEarlyWh
+                StatRow(
+                    "Battery size (estimate)",
+                    "about ${now.roundToInt()} Wh" + (then?.let { " (first rides: ${it.roundToInt()})" } ?: ""),
+                )
+            }
         }
     }
 }
@@ -375,6 +387,9 @@ private fun TripDetail(trip: TripStore.SavedTrip, onBack: () -> Unit, onDeleted:
                 "Battery" to (if (s.batteryStart != null) "${s.batteryStart} % → ${s.batteryEnd} %" else "—"),
                 "Highest load" to (s.maxLoad?.let { "$it %" } ?: "—"),
                 "Highest temperature" to (s.maxTempC?.let { tempText(it, m) } ?: "—"),
+                launchLabel(m) to (launchSec(s.best0to20mphSec, s.best0to30kmhSec, m)?.let { "%.1f s".format(it) } ?: "—"),
+                "Energy used" to (s.energyWh?.let { "${it.roundToInt()} Wh" + (s.whPerKm?.let { w -> " · " + whPer(w, m) } ?: "") } ?: "—"),
+                "Battery size (estimate)" to (s.capacityEstimateWh?.let { "about ${it.roundToInt()} Wh" } ?: "needs a ride using 15 %+"),
                 // How the wheel's speedometer compared with GPS on this ride
                 "Wheel speed vs GPS" to if (s.calibrationSeconds >= 60) {
                     speedErrorText(s.speedCalibration).removePrefix("wheel reads ") + " (${s.calibrationSeconds / 60} min GPS)"
@@ -530,6 +545,15 @@ internal fun duration(seconds: Long): String {
     val s = seconds % 60
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
 }
+
+/** "0–20 mph" for miles, "0–30 km/h" for metric. */
+private fun launchLabel(metric: Boolean) = if (metric) "0–30 km/h" else "0–20 mph"
+
+private fun launchSec(mph20: Double?, kmh30: Double?, metric: Boolean): Double? = if (metric) kmh30 else mph20
+
+/** Energy per mile or per km, e.g. "41 Wh/mi". */
+private fun whPer(whPerKm: Double, metric: Boolean): String =
+    if (metric) "${whPerKm.roundToInt()} Wh/km" else "${(whPerKm * 1.609344).roundToInt()} Wh/mi"
 
 /** The name shown for a wheel; trips nobody sorted yet go under "Unknown wheel". */
 private fun wheelLabel(name: String) = name.ifEmpty { "Unknown wheel" }

@@ -39,7 +39,13 @@ If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lo
 - **Touch lock:** one tap locks the screen against gloves, pockets and rain; hold the bottom bar to unlock. Optional: show the ride screen over the phone's lock screen.
 - **US or metric units:** mph, miles and °F, or km/h, km and °C.
 - **Trips:** GPS route recording, on by default, grouped by wheel when you ride more than one. Each trip shows wheel distance next to GPS distance, and a GPS speed check that can correct a wheel's speedometer (saved per wheel). Trips can be exported as CSV or GPX.
-- **Maps:** a street map with your route, or a simple route view that works offline.
+- **Maps:** a street map with your route, or a simple route view that works offline. When you're not recording, the Map tab shows every route you've ridden; roads you ride often look brighter.
+- **Personal statistics:** per wheel and overall: this month, longest ride, top speed, average speed, highest load and battery use per 10 miles (or km).
+- **Records and battery health:** best 0–20 mph (or 0–30 km/h), longest ride, energy use in Wh per mile, and a battery-size estimate that shows the battery's health over time.
+- **Charging screen:** with the wheel switched on and parked, Noobie spots charging and shows the charging speed and time to 80 %, 90 % and full, and says when each is reached.
+- **Anti-theft guard:** leave the wheel on and connected; if it moves, is handled, or goes quiet, your phone sounds a loud alarm (and the Noobie Stick flashes).
+- **Noobie Stick (wrist display):** an M5Stack StickS3 shows speed, battery and a green/yellow/red load bar, with an emergency button that texts and calls your chosen contact. Flash it from the website.
+- **Back up all trips:** one zip file of every trip, saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
 - **Live data and diagnostics:** every value the wheel reports, plus a connection log.
 - **Runs in the background:** a foreground service keeps the connection, alarms and recording going with the screen off.
 - **Honest when the link drops:** the last real numbers stay on screen, greyed out and marked "no data". Noobie never shows made-up numbers.
@@ -77,7 +83,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (98 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (116 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```

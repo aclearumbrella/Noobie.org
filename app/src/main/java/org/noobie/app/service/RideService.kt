@@ -30,6 +30,8 @@ import org.noobie.app.alerts.RideAlerts
 import org.noobie.app.alerts.RideState
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.alerts.Sos
+import org.noobie.app.alerts.Charging
+import org.noobie.app.alerts.Guard
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
@@ -69,6 +71,7 @@ class RideService : Service() {
         Voice.init(this)
         WheelLink.init(this)
         Sos.init(this)
+        Guard.init(this)
         StickLink.start(this)
         createChannel()
     }
@@ -166,6 +169,10 @@ class RideService : Service() {
         // Auto-start a trip the first time fresh wheel data arrives (if the rider turned it on).
         if (fresh && !wasFresh && settings.autoStartTrip && !recording) startTrip()
         wasFresh = fresh
+
+        // Charging screen and anti-theft guard
+        Charging.update(now, data, fresh)
+        Guard.update(now, data, fresh)
 
         // Voice alerts
         alerts.evaluate(now, data, fresh, phoneBattery(), settings)
@@ -287,6 +294,7 @@ class RideService : Service() {
     }
 
     override fun onDestroy() {
+        Guard.disarm()
         StickLink.stop()
         WheelLink.saveModel()
         RideState.setTripLimit(null)
