@@ -58,4 +58,12 @@ class ChargeEstimatorTest {
         assertEquals("42 min", ChargeEstimator.duration(42))
         assertEquals("1 h 05 min", ChargeEstimator.duration(65))
     }
+
+    @Test fun oneSecondDipWhileParkingIsNotCharging() {
+        // Exact readings from the end of the Dec 5, 2026 V9 ride.
+        val c = ChargeEstimator()
+        val seq = listOf(0.43 to 81.03, 0.39 to 81.06, 0.15 to 81.04, 0.0 to 81.06, 0.87 to 80.48,
+            0.0 to 81.07, 0.0 to 81.09, 0.0 to 81.08, 0.0 to 81.08, 0.0 to 81.09)
+        seq.forEachIndexed { i, (spd, v) -> assertFalse(c.update(i * 1000L, spd, v, 0.05, 84).charging) }
+    }
 }

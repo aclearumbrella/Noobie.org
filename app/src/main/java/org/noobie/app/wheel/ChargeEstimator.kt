@@ -60,9 +60,12 @@ class ChargeEstimator {
         }
         val byCurrent = negCurrentSinceMs?.let { nowMs - it >= CURRENT_CONFIRM_MS } ?: false
 
-        // 2) Plug-in jump.
-        val prev = if (window.size >= 2) window[window.size - 2] else null
-        val byJump = prev != null && nowMs - prev.ms <= JUMP_WINDOW_MS && voltage - prev.voltage >= JUMP_V
+        // 2) Plug-in jump: the voltage rises ABOVE the highest it was in the previous 10 s.
+        // (Compared with that peak, not the last reading: on Dec 5, 2026 a one-second dip while
+        // parking, 81.06 → 80.48 → 81.07 V, looked like a 0.6 V "jump" against the last reading.)
+        val before = window.filter { it.ms < nowMs && nowMs - it.ms <= JUMP_BASELINE_MS }
+        val byJump = before.size >= 2 && before.last().let { nowMs - it.ms <= JUMP_WINDOW_MS } &&
+            voltage - before.maxOf { it.voltage } >= JUMP_V
         // 3) Steady climb that isn't slowing down.
         val minV = window.minOf { it.voltage }
         val minAt = window.first { it.voltage == minV }.ms
@@ -125,6 +128,7 @@ class ChargeEstimator {
         const val RECENT_RISE_V = 0.1
         const val JUMP_V = 0.25
         const val JUMP_WINDOW_MS = 3_000L
+        const val JUMP_BASELINE_MS = 10_000L
         const val UNPLUG_DROP_V = 0.3
         const val WINDOW_MS = 10 * 60_000L
         const val RATE_MIN_MS = 5 * 60_000L
