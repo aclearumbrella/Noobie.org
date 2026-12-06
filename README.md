@@ -73,6 +73,19 @@ Noobie is a test build. **Keep your wheel's own alarms and tiltback turned on**,
 
 If you ride a wheel that isn't listed, feedback and connection logs (Wheel tab → Diagnostics → Copy log) help a lot.
 
+## Why Noobie's numbers can differ from your wheel's display
+
+**Battery %.** Expect Noobie and the wheel's own screen to differ by a few points. This is on purpose, and Noobie's number is the steadier one to plan with.
+
+- **KingSong wheels don't send a battery %,** only the voltage. Noobie works the % out itself (3.125 V per cell = 0 %, 4.125 V per cell = 100 %, the same ranges WheelLog uses). KingSong's screen and app use their own formula, which isn't published.
+- **Inmotion wheels send their own %,** and Noobie uses it, but holds it steady while you ride (see below). The wheel's screen shows each instant's reading.
+- **While riding, the voltage sags when you pull hard and jumps when you brake,** so a raw % bounces 3–4 points. Noobie only counts readings taken while you're cruising gently, smooths them over about 30 seconds, and lets the number go **down only** until you stop. Right after you stop, it can be a couple of points below the wheel's screen for a minute while the battery recovers.
+- **At 100 %,** a full battery shows 100 % for a while before it drops, on every app and wheel.
+
+**Speed and distance.** Most wheels' speedometers read a few percent high. Noobie can measure that against GPS and correct it, per wheel (Trips → a trip → "Use this speed check"). Corrected numbers will be lower than the wheel's screen; in testing, a V9 read 9.7 % high and a KingSong S18 6.6 % high. Live data shows the matching number to type into the wheel's own app for tiltback.
+
+**Charging.** Noobie shows CHARGING only after the voltage has kept climbing for about 5 minutes, so putting a wheel on its kickstand (which makes the voltage jump a little) isn't mistaken for charging.
+
 ## Building from source
 
 Requirements: Android Studio (recent version), JDK 17+, an Android phone running Android 8.0 (API 26) or newer with Bluetooth LE.
