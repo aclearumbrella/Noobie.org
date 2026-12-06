@@ -8,7 +8,9 @@ import kotlin.math.roundToInt
  *
  * Charging is spotted three ways, so it works whether or not the wheel reports charging current:
  *  - the wheel reports current flowing INTO the battery (−0.5 A or more) for 10 s, or
- *  - the voltage JUMPS 0.25 V or more within 3 s while parked (a charger being plugged in), or
+ *  - the voltage JUMPS 0.25 V or more while parked AND is still climbing 5 minutes later (a jump
+ *    alone isn't enough: putting the wheel on its kickstand also makes the voltage jump, because the
+ *    motor stops working, Dec 6, 2026 on the V9; but then it levels off within a minute or two), or
  *  - the voltage keeps climbing: 0.6 V over 4+ minutes AND still 0.1 V in the last 2 minutes.
  * After a ride the voltage also creeps back up for a few minutes ("rebound"), but that is slow
  * and slows down further, so it doesn't pass these tests.
@@ -36,12 +38,15 @@ class ChargeEstimator {
     private var charging = false
     private var negCurrentSinceMs: Long? = null
     private var peakVoltage = 0.0
+    private var jumpAtMs: Long? = null
+    private var jumpVoltage = 0.0
 
     fun reset() {
         window.clear()
         charging = false
         negCurrentSinceMs = null
         peakVoltage = 0.0
+        jumpAtMs = null
     }
 
     fun update(nowMs: Long, speedKmh: Double, voltage: Double, currentA: Double?, percent: Int): Estimate {
@@ -72,7 +77,18 @@ class ChargeEstimator {
         val twoMinAgo = window.lastOrNull { nowMs - it.ms >= RECENT_MS }
         val byVoltage = voltage - minV >= RISE_V && nowMs - minAt >= RISE_MIN_MS &&
             twoMinAgo != null && voltage - twoMinAgo.voltage >= RECENT_RISE_V
-        val byVoltageOrJump = byVoltage || byJump
+        if (byJump && jumpAtMs == null) {
+            jumpAtMs = nowMs
+            jumpVoltage = voltage
+        }
+        // A jump is confirmed only if the voltage keeps rising afterwards, like a charger makes it.
+        val jumpConfirmed = jumpAtMs?.let { at ->
+            nowMs - at >= JUMP_CONFIRM_MS && voltage - jumpVoltage >= JUMP_CONFIRM_RISE_V &&
+                twoMinAgo != null && voltage - twoMinAgo.voltage >= JUMP_RECENT_RISE_V
+        } ?: false
+        // Gave up waiting: forget the jump (the next real plug-in can start a new one).
+        jumpAtMs?.let { if (nowMs - it > JUMP_GIVE_UP_MS && !jumpConfirmed) jumpAtMs = null }
+        val byVoltageOrJump = byVoltage || jumpConfirmed
 
         if (!charging && (byCurrent || byVoltageOrJump)) {
             charging = true
@@ -129,6 +145,11 @@ class ChargeEstimator {
         const val JUMP_V = 0.25
         const val JUMP_WINDOW_MS = 3_000L
         const val JUMP_BASELINE_MS = 10_000L
+        /** After a jump, wait this long and require the voltage to still be rising. */
+        const val JUMP_CONFIRM_MS = 300_000L
+        const val JUMP_CONFIRM_RISE_V = 0.15
+        const val JUMP_RECENT_RISE_V = 0.05
+        const val JUMP_GIVE_UP_MS = 600_000L
         const val UNPLUG_DROP_V = 0.3
         const val WINDOW_MS = 10 * 60_000L
         const val RATE_MIN_MS = 5 * 60_000L

@@ -16,9 +16,11 @@ class ChargeEstimatorTest {
         repeat(60) { assertFalse(c.update(t, 0.0, v, 0.0, pct(v)).charging); t += 1000 }   // parked
         v += 0.4                                                                            // charger in
         var e = c.update(t, 0.0, v, null, pct(v))
-        assertTrue(e.charging)
+        assertFalse(e.charging)            // a jump alone isn't enough (kickstand does that too)
         // 3 A charger on ~13 Ah: about 22 % an hour = 4.4 V an hour on 20 cells.
-        repeat(20 * 60) { t += 1000; v += 4.4 / 3600; e = c.update(t, 0.0, v, null, pct(v)) }
+        repeat(6 * 60) { t += 1000; v += 4.4 / 3600; e = c.update(t, 0.0, v, null, pct(v)) }
+        assertTrue(e.charging)             // still climbing after 5 minutes: charging
+        repeat(14 * 60) { t += 1000; v += 4.4 / 3600; e = c.update(t, 0.0, v, null, pct(v)) }
         assertTrue(e.charging)
         assertEquals(22.0, e.ratePerHour!!, 3.0)
         assertNotNull(e.minutesTo80)
@@ -65,5 +67,32 @@ class ChargeEstimatorTest {
         val seq = listOf(0.43 to 81.03, 0.39 to 81.06, 0.15 to 81.04, 0.0 to 81.06, 0.87 to 80.48,
             0.0 to 81.07, 0.0 to 81.09, 0.0 to 81.08, 0.0 to 81.08, 0.0 to 81.09)
         seq.forEachIndexed { i, (spd, v) -> assertFalse(c.update(i * 1000L, spd, v, 0.05, 84).charging) }
+    }
+
+    @Test fun kickstandJumpIsNotCharging() {
+        // V9 on its kickstand (Dec 6, 2026): balancing stops, voltage jumps ~0.5 V,
+        // then creeps up a little more and levels off. Must never show CHARGING.
+        val c = ChargeEstimator()
+        val slow = ChargeEstimator()     // same, but settling twice as slowly
+        var t = 0L
+        repeat(30) { assertFalse(c.update(t, 0.0, 80.5, 1.5, 83).charging); slow.update(t, 0.0, 80.5, 1.5, 83); t += 1000 }
+        for (s in 0..900) {
+            val v = 81.0 + 0.25 * (1 - Math.exp(-s / 60.0))
+            assertFalse(slow.update(t, 0.0, 81.0 + 0.25 * (1 - Math.exp(-s / 120.0)), 0.02, 83).charging)
+            assertFalse(c.update(t, 0.0, v, 0.02, 83).charging)
+            t += 1000
+        }
+    }
+
+    @Test fun slowOneAmpChargerStillCounts() {
+        // 1 A into the V9's ~6 Ah pack: about 16 % an hour = 3.2 V an hour.
+        val c = ChargeEstimator()
+        var t = 0L
+        var v = 80.0
+        repeat(30) { c.update(t, 0.0, v, null, 75); t += 1000 }
+        v += 0.3
+        var e = c.update(t, 0.0, v, null, 75)
+        repeat(6 * 60) { t += 1000; v += 3.2 / 3600; e = c.update(t, 0.0, v, null, 75) }
+        assertTrue(e.charging)
     }
 }
