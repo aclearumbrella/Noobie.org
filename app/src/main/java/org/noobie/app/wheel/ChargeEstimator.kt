@@ -35,6 +35,10 @@ class ChargeEstimator {
     private data class Sample(val ms: Long, val voltage: Double, val percent: Int)
 
     private val window = ArrayDeque<Sample>()
+    /** Charging-only samples for the charge speed: a longer stretch than [window], so the whole-number
+     * battery % has enough steps in it for a steady estimate (Dec 8, 2026 S18 charge: with 10 minutes
+     * the "time to 90 %" swung between 54 and 109 min). */
+    private val rateWindow = ArrayDeque<Sample>()
     private var charging = false
     private var negCurrentSinceMs: Long? = null
     private var peakVoltage = 0.0
@@ -43,6 +47,7 @@ class ChargeEstimator {
 
     fun reset() {
         window.clear()
+        rateWindow.clear()
         charging = false
         negCurrentSinceMs = null
         peakVoltage = 0.0
@@ -93,12 +98,18 @@ class ChargeEstimator {
         if (!charging && (byCurrent || byVoltageOrJump)) {
             charging = true
             peakVoltage = voltage
+            rateWindow.clear()
+            rateWindow.addAll(window) // the climb that got us here is charging too
+        } else if (charging) {
+            rateWindow.addLast(Sample(nowMs, voltage, percent))
+            while (nowMs - rateWindow.first().ms > RATE_WINDOW_MS) rateWindow.removeFirst()
         }
         if (charging) {
             if (voltage > peakVoltage) peakVoltage = voltage
             // Charger unplugged: voltage sags back from its peak (and no charging current).
             if (peakVoltage - voltage >= UNPLUG_DROP_V && !byCurrent) {
                 charging = false
+                rateWindow.clear()
                 window.clear()
                 window.addLast(Sample(nowMs, voltage, percent))
                 return Estimate(false, percent)
@@ -106,23 +117,48 @@ class ChargeEstimator {
         }
         if (!charging) return Estimate(false, percent)
 
-        val rate = ratePerHour()
+        val (rate, exact) = progress(voltage, percent)
         fun minutesTo(target: Int): Int? {
             if (percent >= target) return 0
             val r = rate ?: return null
             if (r < MIN_RATE) return null
-            return ((target - percent) / r * 60).roundToInt()
+            return ((target - exact).coerceAtLeast(0.0) / r * 60).roundToInt()
         }
         return Estimate(true, percent, rate, minutesTo(80), minutesTo(90), minutesTo(100))
     }
 
-    /** Least-squares slope of percent over time (points per hour), once there are 5 minutes of data. */
-    private fun ratePerHour(): Double? {
-        if (window.size < 3) return null
-        val t0 = window.first().ms
-        if (window.last().ms - t0 < RATE_MIN_MS) return null
-        val xs = window.map { (it.ms - t0) / 3_600_000.0 }
-        val ys = window.map { it.percent.toDouble() }
+    /**
+     * Charge speed in battery points per hour over the last 30 minutes of charging (null until there
+     * are 5 minutes of data), and the battery % with decimals, for the "time to" estimates.
+     * Measured on the VOLTAGE, which changes smoothly, then turned into points with how many points
+     * per volt this wheel shows. Whole-number % alone made "time to 90 %" jump around (Dec 8, 2026
+     * S18 charge: 54 to 109 min); voltage-based, the predicted finish moved under 1.5 min per minute.
+     * Falls back to the whole-number % if the voltage hasn't moved enough to measure points per volt.
+     */
+    private fun progress(voltage: Double, percent: Int): Pair<Double?, Double> {
+        val w = rateWindow
+        if (w.size < 3) return null to percent.toDouble()
+        val t0 = w.first().ms
+        if (w.last().ms - t0 < RATE_MIN_MS) return null to percent.toDouble()
+        val hours = w.map { (it.ms - t0) / 3_600_000.0 }
+        val volts = w.map { it.voltage }
+        val pcts = w.map { it.percent.toDouble() }
+        val vRange = volts.maxOrNull()!! - volts.minOrNull()!!
+        if (vRange >= MIN_V_RANGE_FOR_SCALE) {
+            val vPerHour = slope(hours, volts)
+            val pctPerVolt = slope(volts, pcts)
+            if (vPerHour != null && pctPerVolt != null && pctPerVolt > 0) {
+                // Where the line through (volts, %) puts the battery right now, kept within ±1 point.
+                val exact = (pcts.average() + pctPerVolt * (voltage - volts.average()))
+                    .coerceIn(percent - 1.0, percent + 1.0)
+                return (vPerHour * pctPerVolt).takeIf { it > 0 } to exact
+            }
+        }
+        return slope(hours, pcts)?.takeIf { it > 0 } to percent.toDouble()
+    }
+
+    /** Least-squares slope of ys against xs; null if xs don't vary. */
+    private fun slope(xs: List<Double>, ys: List<Double>): Double? {
         val mx = xs.average()
         val my = ys.average()
         var num = 0.0
@@ -131,7 +167,7 @@ class ChargeEstimator {
             num += (xs[i] - mx) * (ys[i] - my)
             den += (xs[i] - mx) * (xs[i] - mx)
         }
-        return if (den > 0) (num / den).takeIf { it > 0 } else null
+        return if (den > 0) num / den else null
     }
 
     companion object {
@@ -153,6 +189,9 @@ class ChargeEstimator {
         const val UNPLUG_DROP_V = 0.3
         const val WINDOW_MS = 10 * 60_000L
         const val RATE_MIN_MS = 5 * 60_000L
+        const val RATE_WINDOW_MS = 30 * 60_000L
+        /** Volts the charge must have climbed before points-per-volt can be measured. */
+        const val MIN_V_RANGE_FOR_SCALE = 0.3
         /** Below this many points per hour, an ETA would be meaningless. */
         const val MIN_RATE = 1.0
 

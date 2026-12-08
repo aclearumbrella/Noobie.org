@@ -49,4 +49,21 @@ class TripStatsTest {
         assertEquals(7, pieces[0].size)   // 0, 15, 30 ... 90 m (5 m points thinned to every 15-20 m)
         assertEquals(11, TripStats.routePieces(pts)[1].size)
     }
+
+    // Dec 8, 2026: a trip recorded while charging (no riding) counted as a trip in the totals.
+    @Test fun parkedTripsDontCount() {
+        val st = TripStats.of(listOf(trip(dec3, 13.3, 1780, 41.0, 82, 86, 56), trip(dec3, 0.0, 0, 0.0, 10, 45, 80)), dec3, chicago)
+        assertEquals(1, st.trips)
+        assertEquals(1780L, st.longestRidingSec)
+    }
+
+    @Test fun parkedGpsWanderIsNotDrawn() {
+        fun fix(sec: Long, eastM: Double, kmh: Double) = TripPoint(timeMs = sec * 1000, lat = 42.48, lon = -88.09 + eastM / 82_000.0,
+            accuracyM = 4.0, wheelSpeedKmh = kmh)
+        val pts = (0L..120L).map { fix(it, if (it % 2 == 0L) 0.0 else 6.0, 0.0) } +   // 2 minutes parked, wandering 6 m
+            (121L..180L).map { fix(it, (it - 120) * 5.0, 18.0) }                       // then ride off
+        assertEquals(1, TripStats.routePieces(pts).size)          // a long stop isn't a GPS gap
+        val s = TripFile.summarize(pts)
+        assertEquals(0.295, s.gpsDistanceKm, 0.01)               // only the riding counts
+    }
 }

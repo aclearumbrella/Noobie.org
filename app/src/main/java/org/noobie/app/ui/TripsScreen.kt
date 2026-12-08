@@ -331,7 +331,7 @@ private fun TripDetail(trip: TripStore.SavedTrip, onBack: () -> Unit, onDeleted:
         value = withContext(Dispatchers.IO) { TripStore.points(file) }
     }
     val s = remember(points) { TripFile.summarize(points) }
-    val route = remember(points) { points.filter { it.goodFix }.map { it.lat!! to it.lon!! } }
+    val route = remember(points) { points.filter { it.goodFix && !it.parked }.map { it.lat!! to it.lon!! } }
 
     LazyColumn(
         modifier = modifier

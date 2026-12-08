@@ -38,7 +38,16 @@ data class TripStats(
         /** Only trips of at least this length count toward battery use (short hops are too noisy). */
         private const val MIN_KM_FOR_BATTERY = 2.0
 
-        fun of(all: List<TripSummary>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): TripStats {
+        /** A trip with less riding than this (e.g. one recorded while charging) is left out of the totals. */
+        const val MIN_RIDING_SEC = 30L
+        const val MIN_RIDING_KM = 0.1
+
+        /** True if the wheel actually went somewhere on this trip. */
+        fun rode(s: TripSummary): Boolean = s.ridingSec >= MIN_RIDING_SEC || s.distanceKm >= MIN_RIDING_KM
+
+        fun of(trips: List<TripSummary>, nowMs: Long, zone: TimeZone = TimeZone.getDefault()): TripStats {
+            // Dec 8, 2026: a 2-hour trip recorded while charging counted as a trip with no distance.
+            val all = trips.filter { rode(it) }
             if (all.isEmpty()) return TripStats()
             val cal = Calendar.getInstance(zone).apply { timeInMillis = nowMs }
             val year = cal.get(Calendar.YEAR)
@@ -96,6 +105,12 @@ data class TripStats(
             }
             for (p in points) {
                 if (!p.goodFix) continue
+                // Parked: GPS wanders a few metres (Dec 8, 2026 charge trip drew a scribble). Keep the
+                // piece going through the stop, but don't draw the wander.
+                if (p.parked) {
+                    if (piece.isNotEmpty()) lastMs = p.timeMs
+                    continue
+                }
                 if (lastMs != Long.MIN_VALUE && p.timeMs - lastMs > TripFile.GPS_GAP_MS) close()
                 lastMs = p.timeMs
                 val here = p.lat!! to p.lon!!

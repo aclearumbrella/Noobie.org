@@ -97,7 +97,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (128 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (131 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```

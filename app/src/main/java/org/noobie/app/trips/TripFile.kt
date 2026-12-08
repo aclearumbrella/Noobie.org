@@ -35,6 +35,10 @@ data class TripPoint(
     /** True when this point has a GPS position good enough to draw on a map. */
     val goodFix: Boolean
         get() = lat != null && lon != null && (accuracyM == null || accuracyM <= TripFile.MAX_ACCURACY_M)
+
+    /** The wheel says it's standing still. GPS still wanders a few metres then, which isn't movement. */
+    val parked: Boolean
+        get() = wheelSpeedKmh != null && wheelSpeedKmh < TripFile.PARKED_KMH
 }
 
 /** What a finished (or in-progress) trip adds up to. */
@@ -249,6 +253,12 @@ class TripAccumulator {
             routeCount++
             return true
         }
+        // Parked: ignore the GPS wander (Dec 8, 2026: 42 m of "movement" while charging indoors),
+        // but keep the last fix fresh so a long stop doesn't count as a GPS gap.
+        if (p.parked) {
+            lastFix = fix.copy(timeMs = p.timeMs)
+            return false
+        }
         val km = TripFile.haversineKm(fix.lat!!, fix.lon!!, p.lat!!, p.lon!!)
         if (km * 1000 >= TripFile.MIN_MOVE_M) {
             gpsKm += km
@@ -322,6 +332,8 @@ object TripFile {
     const val LAUNCH_MAX_SEC = 20.0
     /** Speed × time is only trusted across gaps up to this long (ms); longer gaps use the odometer. */
     const val SPEED_GAP_MS = 5_000L
+    /** Below this wheel speed (km/h) the wheel counts as parked, and GPS movement is ignored. */
+    const val PARKED_KMH = 2.0
     /** An odometer jump bigger than this (km) between two rows is a glitch, not riding. */
     const val MAX_ODO_STEP_KM = 5.0
     /** A trip must use this much battery (%) for a battery-size estimate. */

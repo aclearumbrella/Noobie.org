@@ -95,4 +95,23 @@ class ChargeEstimatorTest {
         repeat(6 * 60) { t += 1000; v += 3.2 / 3600; e = c.update(t, 0.0, v, null, 75) }
         assertTrue(e.charging)
     }
+
+    // Dec 8, 2026 S18 charge: whole-number % made "time to 90 %" jump around. The predicted finish
+    // time should now hold steady while the charge goes at a steady speed.
+    @Test fun timeToNinetyHoldsSteady() {
+        val c = ChargeEstimator()
+        var t = 0L
+        var v = 71.2
+        repeat(30) { c.update(t, 0.0, v, 0.25, pct(v)); t += 1000 }   // parked
+        v += 0.4                                                       // charger in
+        val finishes = ArrayList<Double>()
+        repeat(90 * 60) { i ->
+            t += 1000; v += 3.0 / 3600
+            val e = c.update(t, 0.0, v, 0.25, pct(v))
+            if (i >= 40 * 60 && i % 60 == 0) finishes.add(t / 60_000.0 + e.minutesTo90!!)
+        }
+        // 3 V an hour = 15 points an hour; 90 % is 80.5 V: 8.9 V to go = 178 min after plugging in (30 s parked first).
+        finishes.forEach { assertEquals(179.0, it, 3.0) }
+        for (k in 1 until finishes.size) assertTrue(kotlin.math.abs(finishes[k] - finishes[k - 1]) <= 1.5)
+    }
 }
