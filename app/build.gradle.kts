@@ -13,8 +13,8 @@ android {
         applicationId = "org.noobie.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 25
-        versionName = "0.2.8"
+        versionCode = 29
+        versionName = "0.2.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

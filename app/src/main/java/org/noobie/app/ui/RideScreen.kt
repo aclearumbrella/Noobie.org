@@ -50,6 +50,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.noobie.app.ble.StickPacket
 import org.noobie.app.ui.theme.Accent
 import org.noobie.app.ui.theme.Border
 import org.noobie.app.ui.theme.Card
@@ -87,6 +88,8 @@ fun RideScreen(
     safeKmh: Double? = null,
     /** Preflight limit in km/h, a whole number in the rider's units (shown instead of the live safe speed). */
     limitKmh: Double? = null,
+    /** The power (load) alarm %, for colouring the LOAD tile the same way as the Noobie Stick. */
+    loadAlarmPercent: Int = 80,
     /** Locks the screen against accidental touches (gloves, pockets). */
     onLockClick: () -> Unit = {},
     /** True when no wheel is connected (or it hasn't sent anything yet): show that instead of numbers. */
@@ -125,8 +128,8 @@ fun RideScreen(
                     SpeedPanel(data, stale, limitKmh ?: safeKmh, isLimit = limitKmh != null, metric = m, fit = fit)
                     BatteryPanel(data, fit)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Tile("TEMP", fmt(Units.temp(data.temperatureC, m), 0), Units.tempUnit(m), fit, Modifier.weight(1f))
-                        Tile("LOAD", if (data.loadPercent >= 0) "${data.loadPercent}" else "—", "%", fit, Modifier.weight(1f))
+                        Tile("TEMP", fmt(Units.temp(data.temperatureC, m), 0), Units.tempUnit(m), fit, Modifier.weight(0.8f))
+                        LoadTile(data.loadPercent, loadAlarmPercent, fit, Modifier.weight(1.2f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Tile("POWER", fmt(data.powerW, 0), "W", fit, Modifier.weight(1f))
@@ -452,6 +455,29 @@ private fun Tile(label: String, value: String, unit: String, fit: Float = 1f, mo
     Panel(modifier, radius = 16.dp) {
         Label(label)
         ValueWithUnit(value, unit, bigNumber(32f, fit))
+    }
+}
+
+/**
+ * LOAD, coloured like the Noobie Stick: green below alarm − 20, yellow up to the alarm, red at or over it.
+ * A small bar shows how close the load is to the alarm.
+ */
+@Composable
+private fun LoadTile(load: Int, alarm: Int, fit: Float, modifier: Modifier = Modifier) {
+    val known = load >= 0
+    val color = when (StickPacket.band(load.takeIf { known }, alarm)) {
+        StickPacket.Band.RED -> Critical
+        StickPacket.Band.YELLOW -> Warning
+        StickPacket.Band.GREEN -> Accent
+        StickPacket.Band.UNKNOWN -> TextMain
+    }
+    Panel(modifier, radius = 16.dp) {
+        Label("LOAD")
+        ValueWithUnit(if (known) "$load" else "—", "%", bigNumber(32f, fit), color)
+        if (known) {
+            Spacer(Modifier.height(6.dp))
+            Bar((load.toFloat() / alarm.coerceAtLeast(1)).coerceIn(0f, 1f), color, 4.dp)
+        }
     }
 }
 

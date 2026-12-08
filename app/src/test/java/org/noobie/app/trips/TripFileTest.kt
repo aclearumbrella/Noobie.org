@@ -207,4 +207,28 @@ class TripFileTest {
         assertEquals(null, sum(100, 70).capacityEstimateWh)          // starts full: unreliable
         assertEquals(null, sum(60, 50).capacityEstimateWh)           // only 10 %
     }
+
+    // Dec 8, 2026: the S18's odometer read about 3 % short of GPS. Once the wheel's speed has been
+    // corrected against GPS, distance comes from corrected speed × time instead.
+    @Test
+    fun distanceComesFromCorrectedSpeed() {
+        // 600 s at 5 m/s = 3.0 km, but the odometer only counts 97 % of it.
+        val pts = northRide(600).map { it.copy(wheelTotalKm = 100.0 + (it.wheelTotalKm!! - 100.0) * 0.97, speedFactor = 0.937) }
+        val s = TripFile.summarize(pts)
+        assertEquals(3.0, s.distanceKm, 0.001)
+        assertEquals(2.91, s.wheelDistanceKm, 0.001)
+    }
+
+    @Test
+    fun uncorrectedWheelStillUsesOdometer() {
+        val pts = northRide(600).map { it.copy(wheelTotalKm = 100.0 + (it.wheelTotalKm!! - 100.0) * 0.97, speedFactor = 1.0) }
+        assertEquals(2.91, TripFile.summarize(pts).distanceKm, 0.001)
+    }
+
+    @Test
+    fun odometerFillsBluetoothGap() {
+        // Drop 60 s of rows in the middle: speed can't cover the gap, the odometer does.
+        val pts = northRide(600).map { it.copy(speedFactor = 0.937) }.filterIndexed { i, _ -> i !in 200..259 }
+        assertEquals(3.0, TripFile.summarize(pts).distanceKm, 0.001)
+    }
 }

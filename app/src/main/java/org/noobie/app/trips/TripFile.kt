@@ -127,6 +127,10 @@ class TripAccumulator {
     // Energy
     private var energyWs = 0.0
     private var energySeen = false
+    // Distance from corrected wheel speed (Dec 8, 2026: the S18's odometer read 3–3.6 % short of GPS
+    // on every ride with good GPS, the V9's 2 % short; corrected speed matched GPS within 1 %).
+    private var speedKm = 0.0
+    private var speedSteps = 0
 
     /** Returns true if this point added a new spot to the route (for live map drawing). */
     fun add(p: TripPoint): Boolean {
@@ -134,6 +138,7 @@ class TripAccumulator {
         if (first == null) first = p
         val prev = last
         last = p
+        val spunBefore = spinning
 
         // Free spin: no rider can gain 15 km/h in a second, but a lifted tyre can (Dec 3, 2026:
         // 0 → 52 km/h in 1 s while parked, load 100 %). Those seconds don't count for top speed,
@@ -186,6 +191,23 @@ class TripAccumulator {
             if (dt > 0) {
                 energyWs += v * a * dt
                 energySeen = true
+            }
+        }
+
+        // Distance: corrected wheel speed × time, second by second. Where speed can't be used (a gap
+        // over 5 s, or a wheel whose speed hasn't been checked against GPS yet), the odometer fills in.
+        if (prev != null && !spinning && !spunBefore) {
+            val dt = p.timeMs - prev.timeMs
+            val sp = p.wheelSpeedKmh
+            val ps = prev.wheelSpeedKmh
+            val corrected = p.speedFactor?.let { it != 1.0 } == true
+            if (dt in 1..TripFile.SPEED_GAP_MS && sp != null && ps != null && corrected) {
+                speedKm += (sp + ps) / 2.0 * dt / 3_600_000.0
+                speedSteps++
+            } else {
+                val a0 = prev.wheelTotalKm
+                val a1 = p.wheelTotalKm
+                if (a0 != null && a1 != null && a1 > a0 && a1 - a0 < TripFile.MAX_ODO_STEP_KM) speedKm += a1 - a0
             }
         }
 
@@ -243,7 +265,11 @@ class TripAccumulator {
             startMs = first?.timeMs ?: 0,
             endMs = last?.timeMs ?: 0,
             ridingSec = ridingMs / 1000,
-            distanceKm = if (wheelKm > 0.0) wheelKm else gpsKm,
+            distanceKm = when {
+                speedSteps > 0 && speedKm > 0.0 -> speedKm
+                wheelKm > 0.0 -> wheelKm
+                else -> gpsKm
+            },
             gpsDistanceKm = gpsKm,
             wheelDistanceKm = wheelKm,
             topSpeedKmh = top,
@@ -294,6 +320,10 @@ object TripFile {
     const val KMH_30 = 30.0
     /** A "standing start" that takes longer than this (s) wasn't a real run. */
     const val LAUNCH_MAX_SEC = 20.0
+    /** Speed × time is only trusted across gaps up to this long (ms); longer gaps use the odometer. */
+    const val SPEED_GAP_MS = 5_000L
+    /** An odometer jump bigger than this (km) between two rows is a glitch, not riding. */
+    const val MAX_ODO_STEP_KM = 5.0
     /** A trip must use this much battery (%) for a battery-size estimate. */
     const val MIN_PERCENT_FOR_CAPACITY = 15
 

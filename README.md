@@ -38,7 +38,7 @@ If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lo
 - **Steady battery reading:** while riding, battery % only counts down and is smoothed, so it doesn't bounce when you accelerate or brake. When you stop, it shows the real value.
 - **Touch lock:** one tap locks the screen against gloves, pockets and rain; hold the bottom bar to unlock. Optional: show the ride screen over the phone's lock screen.
 - **US or metric units:** mph, miles and °F, or km/h, km and °C.
-- **Trips:** GPS route recording, on by default, grouped by wheel when you ride more than one. Each trip shows wheel distance next to GPS distance, and a GPS speed check that can correct a wheel's speedometer (saved per wheel). Trips can be exported as CSV or GPX.
+- **Trips:** GPS route recording, on by default, grouped by wheel when you ride more than one. Each trip shows its distance (from corrected speed) next to the wheel's own distance and GPS distance, and a GPS speed check that can correct a wheel's speedometer (saved per wheel). Trips can be exported as CSV or GPX.
 - **Maps:** a street map with your route, or a simple route view that works offline. When you're not recording, the Map tab shows every route you've ridden; roads you ride often look brighter.
 - **Personal statistics:** per wheel and overall: this month, longest ride, top speed, average speed, highest load and battery use per 10 miles (or km).
 - **Records and battery health:** best 0–20 mph (or 0–30 km/h), longest ride, energy use in Wh per mile, and a battery-size estimate that shows the battery's health over time.
@@ -82,7 +82,7 @@ If you ride a wheel that isn't listed, feedback and connection logs (Wheel tab �
 - **While riding, the voltage sags when you pull hard and jumps when you brake,** so a raw % bounces 3–4 points. Noobie only counts readings taken while you're cruising gently, smooths them over about 30 seconds, and lets the number go **down only** until you stop. Right after you stop, it can be a couple of points below the wheel's screen for a minute while the battery recovers.
 - **At 100 %,** a full battery shows 100 % for a while before it drops, on every app and wheel.
 
-**Speed and distance.** Most wheels' speedometers read a few percent high. Noobie can measure that against GPS and correct it, per wheel (Trips → a trip → "Use this speed check"). Corrected numbers will be lower than the wheel's screen; in testing, a V9 read 9.7 % high and a KingSong S18 6.6 % high. Live data shows the matching number to type into the wheel's own app for tiltback.
+**Speed and distance.** Most wheels' speedometers read a few percent high. Noobie can measure that against GPS and correct it, per wheel (Trips → a trip → "Use this speed check"). Corrected numbers will be lower than the wheel's screen; in testing, a V9 read 9.7 % high and a KingSong S18 6.6 % high. Live data shows the matching number to type into the wheel's own app for tiltback. Wheel odometers can be off too, in the other direction: in testing, the S18's read about 3 % short and the V9's about 2 % short of GPS. So once a wheel's speed has been corrected, Noobie measures trip distance from corrected speed × time (within 1 % of GPS on every test ride) and only falls back to the odometer across Bluetooth gaps. A trip's details still show the wheel's own distance next to it.
 
 **Charging.** Noobie shows CHARGING only after the voltage has kept climbing for about 5 minutes, so putting a wheel on its kickstand (which makes the voltage jump a little) isn't mistaken for charging.
 
@@ -97,7 +97,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (122 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (128 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```

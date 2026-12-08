@@ -67,14 +67,14 @@ internal fun Label(text: String) {
 
 /** Big number with a smaller grey unit after it. */
 @Composable
-internal fun ValueWithUnit(value: String, unit: String, size: TextUnit) {
+internal fun ValueWithUnit(value: String, unit: String, size: TextUnit, color: Color = TextMain) {
     Text(
         text = buildAnnotatedString {
             append(value)
             withStyle(SpanStyle(color = TextMuted, fontSize = size * 0.5f)) { append(" $unit") }
         },
         style = NumberStyle.copy(fontSize = size),
-        color = TextMain,
+        color = color,
     )
 }
 

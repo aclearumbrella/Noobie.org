@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
                                             onTripClick = { onTripClick() },
                                             safeKmh = safeKmh,
                                             limitKmh = if (usingRealWheel) tripLimit else null,
+                                            loadAlarmPercent = settings.powerAlarmPercent,
                                             onLockClick = { locked = true },
                                             noWheel = noWheel,
                                             unsupported = link.state == LinkState.CONNECTED && !link.supported,
