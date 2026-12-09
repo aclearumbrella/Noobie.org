@@ -78,6 +78,11 @@ object TripStore {
                 h.inputStream().use { it.copyTo(out) }
                 out.closeEntry()
             }
+            MaintenanceStore.backupFile(context)?.let { m ->
+                out.putNextEntry(java.util.zip.ZipEntry("maintenance.csv"))
+                m.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
         }
         share(context, zip, "application/zip")
         return true
@@ -92,7 +97,7 @@ object TripStore {
     fun shareGpx(context: Context, file: File) {
         val exports = File(context.cacheDir, "exports").apply { mkdirs() }
         val gpx = File(exports, file.nameWithoutExtension + ".gpx")
-        gpx.writeText(TripFile.toGpx(points(file), "Noobie.org " + file.nameWithoutExtension))
+        gpx.writeText(TripFile.toGpx(points(file), "Noobie " + file.nameWithoutExtension))
         share(context, gpx, "application/gpx+xml")
     }
 

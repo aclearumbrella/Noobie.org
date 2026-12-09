@@ -497,7 +497,7 @@ object WheelLink {
 
     /** Whole log as text, for copying and pasting into a chat or file. */
     fun logAsText(): String {
-        val header = "Noobie.org raw log | wheel: $targetName ($targetAddress) | packets: ${_packetCount.value}\n"
+        val header = "Noobie raw log | wheel: $targetName ($targetAddress) | packets: ${_packetCount.value}\n"
         return header + _log.value.joinToString("\n")
     }
 

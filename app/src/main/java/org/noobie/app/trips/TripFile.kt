@@ -375,7 +375,7 @@ object TripFile {
     fun toGpx(points: List<TripPoint>, name: String): String {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        sb.append("<gpx version=\"1.1\" creator=\"Noobie.org\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        sb.append("<gpx version=\"1.1\" creator=\"Noobie\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
         sb.append("  <trk><name>").append(escape(name)).append("</name><trkseg>\n")
         points.filter { it.goodFix }.forEach { p ->
             sb.append("    <trkpt lat=\"").append(f(p.lat, 6)).append("\" lon=\"").append(f(p.lon, 6)).append("\">")

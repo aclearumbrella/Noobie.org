@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noobie.app.alerts.AlertSettings
 import org.noobie.app.alerts.SettingsStore
+import org.noobie.app.trips.Maintenance
+import org.noobie.app.trips.MaintenanceStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.BlePermissions
 import org.noobie.app.ble.StickLink
@@ -78,7 +80,7 @@ import org.noobie.app.wheel.Units
 
 /** Phase 2 screen: find a wheel, connect, and watch the raw data arrive. */
 @Composable
-fun ConnectScreen(modifier: Modifier = Modifier) {
+fun ConnectScreen(modifier: Modifier = Modifier, onOpenMaintenance: () -> Unit = {}) {
     val context = LocalContext.current
     val devices by WheelLink.devices.collectAsState()
     val scanning by WheelLink.scanning.collectAsState()
@@ -170,6 +172,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
 
         // ---- This wheel's own settings ----
         item { ThisWheelPanel() }
+        item { MaintenancePanel(onOpenMaintenance) }
 
         // ---- Voice and alerts ----
         item { VoicePanel() }
@@ -647,6 +650,39 @@ private fun SosPanel() {
 }
 
 /** Wrist display: an M5Stack StickS3 running the Noobie Stick firmware (flash it from the website). */
+/** Maintenance diary summary for the connected (or last) wheel; opens the full diary. */
+@Composable
+private fun MaintenancePanel(onOpen: () -> Unit) {
+    val context = LocalContext.current
+    remember { MaintenanceStore.load(context) }
+    val entries by MaintenanceStore.entries.collectAsState()
+    val intervals by MaintenanceStore.intervals.collectAsState()
+    val settings by SettingsStore.settings.collectAsState()
+    val live by WheelLink.wheelData.collectAsState()
+    val wheel = live?.wheelName?.takeIf { it.isNotEmpty() } ?: settings.wheelName
+    val odo = live?.takeIf { it.wheelName == wheel && it.totalKm > 0 }?.totalKm
+    val due = remember(entries, intervals, wheel, odo) {
+        if (wheel.isEmpty()) emptyList()
+        else Maintenance.due(entries, wheel, intervals, System.currentTimeMillis(), odo).filter { !it.never }
+    }
+    Panel(Modifier.fillMaxWidth()) {
+        Label("MAINTENANCE")
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when {
+                wheel.isEmpty() -> "Tire and suspension pressures, other work, and reminders."
+                due.isEmpty() -> "$wheel: nothing due."
+                else -> "$wheel: " + due.joinToString(", ") { it.kind.label.lowercase() } + " due"
+            },
+            color = if (due.isEmpty()) TextMain else Warning, fontSize = 16.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onOpen, contentPadding = ChoicePadding) {
+            Text("Open maintenance diary", color = TextMain)
+        }
+    }
+}
+
 @Composable
 private fun StickPanel() {
     val context = LocalContext.current

@@ -39,6 +39,7 @@ import org.noobie.app.trips.TripRecorder
 import org.noobie.app.ui.BottomBar
 import org.noobie.app.ui.ConnectScreen
 import org.noobie.app.ui.LiveDataScreen
+import org.noobie.app.ui.MaintenanceScreen
 import org.noobie.app.ui.LocalMetric
 import org.noobie.app.ui.MapScreen
 import org.noobie.app.ui.RideScreen
@@ -79,6 +80,8 @@ class MainActivity : ComponentActivity() {
                 val tripLimit by RideState.tripLimitKmh.collectAsState()
                 // Touch lock: swallows every touch until you hold the unlock bar.
                 var locked by rememberSaveable { mutableStateOf(false) }
+                // Maintenance diary, opened from the Wheel tab.
+                var maintOpen by rememberSaveable { mutableStateOf(false) }
 
                 // Show over the lock screen (rider's choice). Off by default.
                 LaunchedEffect(settings.showOnLockScreen) { showOverLockScreen(settings.showOnLockScreen) }
@@ -133,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
                 // Back button on any other tab returns to Ride. While locked, Back does nothing.
                 BackHandler(enabled = tab != Tab.RIDE && !locked) { tabName = Tab.RIDE.name }
+                BackHandler(enabled = tab == Tab.WHEEL && maintOpen && !locked) { maintOpen = false }
                 BackHandler(enabled = locked) { }
 
                 CompositionLocalProvider(LocalMetric provides settings.metric) {
@@ -171,10 +175,14 @@ class MainActivity : ComponentActivity() {
                                         )
                                         Tab.TRIPS -> TripsScreen()
                                         Tab.MAP -> MapScreen()
-                                        Tab.WHEEL -> ConnectScreen()
+                                        Tab.WHEEL -> if (maintOpen) {
+                                            MaintenanceScreen(onBack = { maintOpen = false })
+                                        } else {
+                                            ConnectScreen(onOpenMaintenance = { maintOpen = true })
+                                        }
                                     }
                                 }
-                                BottomBar(selected = tab, onSelect = { tabName = it.name })
+                                BottomBar(selected = tab, onSelect = { tabName = it.name; maintOpen = false })
                             }
                             // Drawn last = on top of everything, including the bottom bar.
                             if (locked) {

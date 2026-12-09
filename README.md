@@ -1,6 +1,6 @@
-# Noobie.org
+# Noobie
 
-**A free, open-source Android companion app for electric unicycle (EUC) riders.**
+**A free, open-source Android companion app for electric unicycle (EUC) riders.** Website: [noobie.org](https://aclearumbrella.github.io/Noobie.org/)
 
 Big, easy-to-read numbers, voice alerts you can hear with the phone in your pocket, and a power alarm built to help you avoid cutouts. No subscription, no ads, no account. Your data stays on your phone.
 
@@ -46,7 +46,8 @@ If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lo
 - **Anti-theft guard:** leave the wheel on and connected; if it moves, is handled, or goes quiet, your phone sounds a loud alarm (and the Noobie Stick flashes).
 - **Noobie Stick (wrist display):** an M5Stack StickS3 shows speed, battery and a green/yellow/red load bar, with an emergency button that texts and calls your chosen contact. Flash it from the website.
 - **Hazards and planned routes:** mark a pothole with the Noobie Stick (or a button on the Map tab) and Noobie says "Hazard ahead" next time; load a GPX route from Komoot, Strava or gpx.studio and see it on the map while you ride.
-- **Back up all trips:** one zip file of every trip, saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
+- **Maintenance diary:** log tire pressure, suspension air (top and bottom chambers, for air-shock wheels like the Inmotion V9 and KingSong S18) and any other work, per wheel, with the date and odometer. Reminders "every … days" or "every … miles"; Noobie says what's due once when you connect (never while riding).
+- **Back up all trips:** one zip file of every trip (plus your hazards and maintenance diary), saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
 - **Live data and diagnostics:** every value the wheel reports, plus a connection log.
 - **Runs in the background:** a foreground service keeps the connection, alarms and recording going with the screen off.
 - **Honest when the link drops:** the last real numbers stay on screen, greyed out and marked "no data". Noobie never shows made-up numbers.
@@ -97,7 +98,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (131 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (135 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```
@@ -135,4 +136,4 @@ Code changes are welcome too. Please keep the safety rule above: nothing that wr
 
 [GNU Affero General Public License v3.0](LICENSE). You're free to use, study, change and share it, and anything built from it must stay open source under the same licence.
 
-Noobie.org is a hobby project, provided as is, with no warranty. It isn't affiliated with KingSong, Inmotion, Begode, Veteran/Leaperkim, EUC World or any wheel maker. Brand names are used only to say which wheels work.
+Noobie is a hobby project, provided as is, with no warranty. It isn't affiliated with KingSong, Inmotion, Begode, Veteran/Leaperkim, EUC World or any wheel maker. Brand names are used only to say which wheels work.

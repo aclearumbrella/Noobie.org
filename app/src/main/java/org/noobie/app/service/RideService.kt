@@ -35,6 +35,8 @@ import org.noobie.app.alerts.Guard
 import org.noobie.app.trips.HazardStore
 import org.noobie.app.trips.HazardWatch
 import org.noobie.app.trips.PlannedRoute
+import org.noobie.app.trips.Maintenance
+import org.noobie.app.trips.MaintenanceStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
@@ -66,6 +68,8 @@ class RideService : Service() {
     private val hazardWatch = HazardWatch()
     private var idleSinceMs = 0L
     private var lastModelSaveMs = 0L
+    /** When "Maintenance due" was last said, per wheel (at most every 6 hours). */
+    private val maintSaidMs = HashMap<String, Long>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,6 +82,7 @@ class RideService : Service() {
         Guard.init(this)
         HazardStore.load(this)
         PlannedRoute.load(this)
+        MaintenanceStore.load(this)
         StickLink.start(this)
         createChannel()
     }
@@ -181,6 +186,16 @@ class RideService : Service() {
             LocationTracker.location.value?.takeIf { now - it.time < 5_000 }?.let { l ->
                 hazardWatch.check(l.latitude, l.longitude, data!!.speedKmh, HazardStore.hazards.value)
                     ?.let { Voice.speak("Hazard ahead.", urgent = true) }
+            }
+        }
+
+        // Maintenance due: say it once after connecting, while standing still (not while riding).
+        if (fresh && settings.voiceOn && data!!.wheelName.isNotEmpty() && data.speedKmh < 3.0) {
+            val w = data.wheelName
+            if (now - (maintSaidMs[w] ?: 0L) > MAINT_REPEAT_MS) {
+                maintSaidMs[w] = now
+                Maintenance.spoken(MaintenanceStore.due(this, w, data.totalKm.takeIf { it > 0 }, now))
+                    ?.let { Voice.speak(it) }
             }
         }
 
@@ -299,7 +314,7 @@ class RideService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Noobie.org")
+            .setContentTitle("Noobie")
             .setContentText(text)
             .setContentIntent(openApp)
             .setOngoing(true)
@@ -324,6 +339,7 @@ class RideService : Service() {
         private const val NOTIFICATION_ID = 1
         /** Say "GPS signal lost" after this long without a fix while riding. */
         private const val GPS_LOST_MS = 30_000L
+        private const val MAINT_REPEAT_MS = 6 * 60 * 60_000L
         private const val ACTION_START_TRIP = "org.noobie.app.START_TRIP"
         private const val ACTION_STOP_TRIP = "org.noobie.app.STOP_TRIP"
 
