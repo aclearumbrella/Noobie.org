@@ -42,12 +42,12 @@ If GPS still drops out for 30 seconds while you ride, Noobie says "GPS signal lo
 - **Maps:** a street map with your route, or a simple route view that works offline. When you're not recording, the Map tab shows every route you've ridden; roads you ride often look brighter.
 - **Personal statistics:** per wheel and overall: this month, longest ride, top speed, average speed, highest load and battery use per 10 miles (or km).
 - **Records and battery health:** best 0–20 mph (or 0–30 km/h), longest ride, energy use in Wh per mile, and a battery-size estimate that shows the battery's health over time.
-- **Charging screen:** with the wheel switched on and parked, Noobie spots charging and shows the charging speed and time to 80 %, 90 % and full, and says when each is reached.
+- **Charging screen and history:** with the wheel switched on and parked, Noobie spots charging and shows the charging speed and time to 80 %, 90 % and full, and says when each is reached. At 100 % it says "topping up" until the voltage levels off (on KingSong, Noobie's 100 % comes at 82.5 V but the charger keeps going to about 84 V, so wait for the charger's green light). Every charge is saved per wheel, and one that's noticeably slower or finishes at a lower voltage than usual is flagged.
 - **Anti-theft guard:** leave the wheel on and connected; if it moves, is handled, or goes quiet, your phone sounds a loud alarm (and the Noobie Stick flashes).
 - **Noobie Stick (wrist display):** an M5Stack StickS3 shows speed, battery and a green/yellow/red load bar, with an emergency button that texts and calls your chosen contact. Flash it from the website.
 - **Hazards and planned routes:** mark a pothole with the Noobie Stick (or a button on the Map tab) and Noobie says "Hazard ahead" next time; load a GPX route from Komoot, Strava or gpx.studio and see it on the map while you ride.
-- **Maintenance diary:** log tire pressure, suspension air (top and bottom chambers, for air-shock wheels like the Inmotion V9 and KingSong S18) and any other work, per wheel, with the date and odometer. Reminders "every … days" or "every … miles"; Noobie says what's due once when you connect (never while riding).
-- **Back up all trips:** one zip file of every trip (plus your hazards and maintenance diary), saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
+- **Maintenance diary:** log tire pressure (what you found and what you set it to, so a slow leak shows up), suspension air (top and bottom chambers, for air-shock wheels like the Inmotion V9 and KingSong S18), a weekly body check (frame, fender, bolts, tire, valve) and any other work, per wheel, with the date and odometer. Reminders "every … days" or "every … miles"; Noobie says what's due once when you connect (never while riding).
+- **Back up all trips:** one zip file of every trip (plus your hazards, maintenance diary and charging history), saved wherever you choose (Drive, email, a computer). No account, nothing uploaded unless you send it.
 - **Live data and diagnostics:** every value the wheel reports, plus a connection log.
 - **Runs in the background:** a foreground service keeps the connection, alarms and recording going with the screen off.
 - **Honest when the link drops:** the last real numbers stay on screen, greyed out and marked "no data". Noobie never shows made-up numbers.
@@ -98,7 +98,7 @@ Requirements: Android Studio (recent version), JDK 17+, an Android phone running
 2. Open the folder in Android Studio and let Gradle sync.
 3. Plug in your phone (with USB debugging on) and press **Run**.
 
-Run the unit tests (135 tests, including real recorded packets from each supported brand) with:
+Run the unit tests (144 tests, including real recorded packets from each supported brand) with:
 ```
 ./gradlew test
 ```

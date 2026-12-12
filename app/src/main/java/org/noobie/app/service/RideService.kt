@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 import org.noobie.app.MainActivity
 import org.noobie.app.alerts.RideAlerts
@@ -37,6 +38,7 @@ import org.noobie.app.trips.HazardWatch
 import org.noobie.app.trips.PlannedRoute
 import org.noobie.app.trips.Maintenance
 import org.noobie.app.trips.MaintenanceStore
+import org.noobie.app.trips.ChargeHistoryStore
 import org.noobie.app.alerts.Voice
 import org.noobie.app.ble.StickLink
 import org.noobie.app.ble.WheelLink
@@ -83,6 +85,7 @@ class RideService : Service() {
         HazardStore.load(this)
         PlannedRoute.load(this)
         MaintenanceStore.load(this)
+        ChargeHistoryStore.load(this)
         StickLink.start(this)
         createChannel()
     }
@@ -99,7 +102,15 @@ class RideService : Service() {
         if (loop == null) {
             loop = scope.launch {
                 while (isActive) {
-                    tick()
+                    // Safety net (Dec 12, 2026): one unexpected error must never stop the loop,
+                    // or every alert (charging, guard, riding) would go quiet until a restart.
+                    try {
+                        tick()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.e("Noobie", "Ride service check failed; carrying on", e)
+                    }
                     delay(500.milliseconds)
                 }
             }

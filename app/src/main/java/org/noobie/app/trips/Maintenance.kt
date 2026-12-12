@@ -15,6 +15,9 @@ import java.util.Locale
 enum class MaintKind(val label: String, val spoken: String) {
     TIRE("Tire pressure", "tire pressure"),
     SUSPENSION("Suspension air", "suspension air"),
+    /** A quick look over the whole wheel (Dec 12, 2026: Sean found the S18's rear fender loose,
+     * bending about 1/8" in toward the tire). */
+    BODY("Body check", "a body check"),
     OTHER("General check", "a general check"),
 }
 
@@ -24,6 +27,8 @@ data class MaintEntry(
     val wheel: String,
     val kind: MaintKind,
     val tirePsi: Double? = null,
+    /** Tire pressure FOUND before topping up (optional): shows slow leaks. */
+    val foundPsi: Double? = null,
     val topPsi: Double? = null,
     val bottomPsi: Double? = null,
     val note: String = "",
@@ -46,7 +51,7 @@ data class MaintDue(
 }
 
 object MaintFile {
-    const val HEADER = "time_ms,wheel,kind,tire_psi,top_psi,bottom_psi,odo_km,note"
+    const val HEADER = "time_ms,wheel,kind,tire_psi,top_psi,bottom_psi,odo_km,note,found_psi"
 
     fun row(e: MaintEntry): String = listOf(
         e.timeMs.toString(),
@@ -57,6 +62,7 @@ object MaintFile {
         num(e.bottomPsi),
         e.odoKm?.let { String.format(Locale.US, "%.3f", it) } ?: "",
         quote(e.note),
+        num(e.foundPsi),
     ).joinToString(",")
 
     fun parse(lines: List<String>): List<MaintEntry> = lines.asSequence()
@@ -74,6 +80,7 @@ object MaintFile {
                     bottomPsi = c[5].toDoubleOrNull(),
                     odoKm = c[6].toDoubleOrNull(),
                     note = c[7],
+                    foundPsi = c.getOrNull(8)?.toDoubleOrNull(), // added Dec 12, 2026; older rows have 8 columns
                 )
             } catch (_: Exception) {
                 null
@@ -114,6 +121,7 @@ object Maintenance {
     val DEFAULTS: Map<MaintKind, MaintInterval> = mapOf(
         MaintKind.TIRE to MaintInterval(days = 14),
         MaintKind.SUSPENSION to MaintInterval(days = 30),
+        MaintKind.BODY to MaintInterval(days = 7),
         MaintKind.OTHER to MaintInterval(km = 500 * 1.609344), // every 500 miles
     )
 
@@ -143,6 +151,34 @@ object Maintenance {
         val byDays = every.days > 0 && nowMs - last.timeMs >= every.days * DAY_MS
         val byKm = every.km > 0 && km != null && km >= every.km
         if (byDays || byKm) MaintDue(kind, last, days, km) else null
+    }
+
+    /** Pressure lost (PSI) that counts as a possible slow leak. */
+    const val LEAK_PSI = 3.0
+
+    /**
+     * Possible slow leak: the newest tire entry on [wheel] FOUND the tire this many PSI below what
+     * the entry before it SET it to. Null if there's no drop (or not enough entries to compare).
+     * (Dec 12, 2026: slime came out of the S18's valve while checking the pressure.)
+     */
+    fun leak(entries: List<MaintEntry>, wheel: String): Leak? {
+        val tires = entries.filter { it.wheel == wheel && it.kind == MaintKind.TIRE }.sortedBy { it.timeMs }
+        if (tires.size < 2) return null
+        val now = tires.last()
+        val before = tires[tires.size - 2]
+        val found = now.foundPsi ?: return null
+        val set = before.tirePsi ?: return null
+        val lost = set - found
+        if (lost < LEAK_PSI) return null
+        return Leak(lost, ((now.timeMs - before.timeMs) / DAY_MS).toInt().coerceAtLeast(0))
+    }
+
+    data class Leak(val psiLost: Double, val days: Int) {
+        val text: String
+            get() = String.format(
+                Locale.US, "Tire lost %.0f PSI in %d %s. Check for a slow leak.",
+                psiLost, days, if (days == 1) "day" else "days",
+            )
     }
 
     /**

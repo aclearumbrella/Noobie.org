@@ -78,6 +78,11 @@ object TripStore {
                 h.inputStream().use { it.copyTo(out) }
                 out.closeEntry()
             }
+            ChargeHistoryStore.backupFile()?.let { c ->
+                out.putNextEntry(java.util.zip.ZipEntry("charges.csv"))
+                c.inputStream().use { it.copyTo(out) }
+                out.closeEntry()
+            }
             MaintenanceStore.backupFile(context)?.let { m ->
                 out.putNextEntry(java.util.zip.ZipEntry("maintenance.csv"))
                 m.inputStream().use { it.copyTo(out) }

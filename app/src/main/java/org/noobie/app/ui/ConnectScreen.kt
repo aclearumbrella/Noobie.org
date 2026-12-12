@@ -75,6 +75,7 @@ import org.noobie.app.ui.theme.OnAccent
 import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.service.RideService
+import org.noobie.app.ui.theme.Critical
 import org.noobie.app.ui.theme.Warning
 import org.noobie.app.wheel.Units
 
@@ -676,6 +677,9 @@ private fun MaintenancePanel(onOpen: () -> Unit) {
             },
             color = if (due.isEmpty()) TextMain else Warning, fontSize = 16.sp,
         )
+        if (wheel.isNotEmpty()) {
+            Maintenance.leak(entries, wheel)?.let { Text(it.text, color = Critical, fontSize = 15.sp) }
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onOpen, contentPadding = ChoicePadding) {
             Text("Open maintenance diary", color = TextMain)

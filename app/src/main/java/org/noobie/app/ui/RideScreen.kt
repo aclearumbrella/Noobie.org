@@ -190,7 +190,13 @@ fun RideScreen(
 @Composable
 private fun ChargingPanel(e: ChargeEstimator.Estimate, fit: Float) {
     Panel(Modifier.fillMaxWidth()) {
-        Label(if (e.full) "CHARGED" else "CHARGING")
+        Label(
+            when {
+                e.full -> "CHARGED"
+                e.toppingUp -> "TOPPING UP"
+                else -> "CHARGING"
+            },
+        )
         Row(verticalAlignment = Alignment.Bottom) {
             Text("${e.percent}", color = Accent, fontSize = bigNumber(56f, fit), fontWeight = FontWeight.Bold)
             Text(" %", color = TextMuted, fontSize = 20.sp, modifier = Modifier.padding(bottom = 10.dp))
@@ -209,7 +215,8 @@ private fun ChargingPanel(e: ChargeEstimator.Estimate, fit: Float) {
         }
         Text(
             when {
-                e.full -> "Full. You can unplug the charger."
+                e.full -> "Should be full: unplug once the charger light is green."
+                e.toppingUp -> "Charger is topping up and balancing the cells. Leave it on until its light turns green."
                 lines.isEmpty() -> "Measuring charging speed (takes about 5 minutes)…"
                 else -> lines.joinToString("  ·  ")
             },

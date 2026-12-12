@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noobie.app.alerts.SettingsStore
 import org.noobie.app.ble.WheelLink
+import org.noobie.app.trips.ChargeHistory
+import org.noobie.app.trips.ChargeHistoryStore
+import org.noobie.app.trips.ChargeSession
 import org.noobie.app.trips.MaintDue
 import org.noobie.app.trips.MaintEntry
 import org.noobie.app.trips.MaintInterval
@@ -46,6 +49,7 @@ import org.noobie.app.ui.theme.OnAccent
 import org.noobie.app.ui.theme.TextMain
 import org.noobie.app.ui.theme.TextMuted
 import org.noobie.app.ui.theme.Warning
+import org.noobie.app.wheel.ChargeEstimator
 import org.noobie.app.wheel.Units
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -59,11 +63,12 @@ import java.util.Locale
 @Composable
 fun MaintenanceScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    remember { MaintenanceStore.load(context) }
+    remember { MaintenanceStore.load(context); ChargeHistoryStore.load(context) }
     val entries by MaintenanceStore.entries.collectAsState()
     val intervals by MaintenanceStore.intervals.collectAsState()
     val settings by SettingsStore.settings.collectAsState()
     val live by WheelLink.wheelData.collectAsState()
+    val charges by ChargeHistoryStore.sessions.collectAsState()
     val metric = settings.metric
 
     val wheels = remember(entries) {
@@ -109,13 +114,20 @@ fun MaintenanceScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
 
         // ---- What's due ----
-        item { DuePanel(wheel, due, intervals, metric) }
+        item {
+            val myCharges = charges.filter { it.wheel == wheel }
+            val lastFlags = myCharges.lastOrNull()?.let { c -> ChargeHistory.flags(c, myCharges) } ?: emptyList()
+            DuePanel(wheel, due, intervals, metric, Maintenance.leak(entries, wheel), lastFlags)
+        }
 
         // ---- Log something ----
         item { LogPanel(wheel, entries, odoKm, metric) }
 
         // ---- Reminders ----
         item { RemindersPanel(intervals, metric) }
+
+        // ---- Charging history ----
+        item { ChargeHistoryPanel(charges.filter { it.wheel == wheel }) }
 
         // ---- History ----
         val mine = entries.filter { it.wheel == wheel }.sortedByDescending { it.timeMs }
@@ -138,13 +150,22 @@ private fun Choice(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DuePanel(wheel: String, due: List<MaintDue>, intervals: Map<MaintKind, MaintInterval>, metric: Boolean) {
+private fun DuePanel(
+    wheel: String,
+    due: List<MaintDue>,
+    intervals: Map<MaintKind, MaintInterval>,
+    metric: Boolean,
+    leak: Maintenance.Leak?,
+    chargeFlags: List<String>,
+) {
     Panel(Modifier.fillMaxWidth()) {
         Label("DUE · $wheel")
         Spacer(Modifier.height(4.dp))
+        leak?.let { Text(it.text, color = Critical, fontSize = 16.sp) }
+        chargeFlags.forEach { Text("Last charge: $it", color = Warning, fontSize = 15.sp) }
         val overdue = due.filter { !it.never }
         val never = due.filter { it.never }
-        if (overdue.isEmpty() && never.isEmpty()) {
+        if (overdue.isEmpty() && never.isEmpty() && leak == null && chargeFlags.isEmpty()) {
             Text("All caught up.", color = Accent, fontSize = 16.sp)
         }
         overdue.forEach { d ->
@@ -172,6 +193,7 @@ private fun LogPanel(wheel: String, entries: List<MaintEntry>, odoKm: Double?, m
     val context = LocalContext.current
     var kind by remember { mutableStateOf(MaintKind.TIRE) }
     var tire by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf("") }
     var top by remember { mutableStateOf("") }
     var bottom by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -191,17 +213,33 @@ private fun LogPanel(wheel: String, entries: List<MaintEntry>, odoKm: Double?, m
         )
         Spacer(Modifier.height(6.dp))
         when (kind) {
-            MaintKind.TIRE -> PsiField("Tire (PSI)", tire) { tire = it }
+            MaintKind.TIRE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PsiField("Found (optional)", found, Modifier.weight(1f)) { found = it }
+                PsiField("Set to (PSI)", tire, Modifier.weight(1f)) { tire = it }
+            }
             MaintKind.SUSPENSION -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PsiField("Top chamber (PSI)", top, Modifier.weight(1f)) { top = it }
                 PsiField("Bottom chamber (PSI)", bottom, Modifier.weight(1f)) { bottom = it }
             }
+            MaintKind.BODY -> Text(
+                "Look over: shell and frame, mudguard and fender (nothing loose or rubbing), pedals and " +
+                    "bolts, tire tread and sidewall, valve (no slime), charge port. Nothing wrong? Just tap Save.",
+                color = TextMuted, fontSize = 13.sp,
+            )
             MaintKind.OTHER -> {}
         }
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = note, onValueChange = { note = it },
-            label = { Text(if (kind == MaintKind.OTHER) "What did you do?" else "Note (optional)") },
+            label = {
+                Text(
+                    when (kind) {
+                        MaintKind.OTHER -> "What did you do?"
+                        MaintKind.BODY -> "Anything found? (optional)"
+                        else -> "Note (optional)"
+                    },
+                )
+            },
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
@@ -214,17 +252,20 @@ private fun LogPanel(wheel: String, entries: List<MaintEntry>, odoKm: Double?, m
             Button(
                 onClick = {
                     val t = tire.toPsi()
+                    val f = found.toPsi()
                     val a = top.toPsi()
                     val b = bottom.toPsi()
                     val ok = when (kind) {
                         MaintKind.TIRE -> t != null
                         MaintKind.SUSPENSION -> a != null || b != null
+                        MaintKind.BODY -> true
                         MaintKind.OTHER -> note.isNotBlank()
                     }
                     if (!ok) {
                         message = when (kind) {
                             MaintKind.TIRE -> "Enter the tire pressure (1–400 PSI)."
                             MaintKind.SUSPENSION -> "Enter at least one chamber pressure (1–400 PSI)."
+                            MaintKind.BODY -> ""
                             MaintKind.OTHER -> "Write what you did."
                         }
                     } else {
@@ -233,13 +274,15 @@ private fun LogPanel(wheel: String, entries: List<MaintEntry>, odoKm: Double?, m
                             MaintEntry(
                                 timeMs = System.currentTimeMillis(), wheel = wheel, kind = kind,
                                 tirePsi = if (kind == MaintKind.TIRE) t else null,
+                                foundPsi = if (kind == MaintKind.TIRE) f else null,
                                 topPsi = if (kind == MaintKind.SUSPENSION) a else null,
                                 bottomPsi = if (kind == MaintKind.SUSPENSION) b else null,
                                 note = note.trim(), odoKm = odoKm,
                             ),
                         )
-                        tire = ""; top = ""; bottom = ""; note = ""
-                        message = "Saved."
+                        tire = ""; found = ""; top = ""; bottom = ""; note = ""
+                        message = Maintenance.leak(MaintenanceStore.entries.value, wheel)
+                            ?.takeIf { kind == MaintKind.TIRE }?.text ?: "Saved."
                     }
                 },
                 contentPadding = ChoicePadding,
@@ -326,12 +369,47 @@ private fun EntryRow(e: MaintEntry, metric: Boolean) {
                 Text("${e.kind.label} · ${values(e)}", color = TextMain, fontSize = 15.sp)
                 val odo = e.odoKm?.let { " · " + distanceText(it, metric, 0) } ?: ""
                 Text(DATE.format(Date(e.timeMs)) + odo, color = TextMuted, fontSize = 12.sp)
-                if (e.note.isNotEmpty() && e.kind != MaintKind.OTHER) Text(e.note, color = TextMuted, fontSize = 13.sp)
+                if (e.note.isNotEmpty() && e.kind != MaintKind.OTHER && e.kind != MaintKind.BODY) {
+                    Text(e.note, color = TextMuted, fontSize = 13.sp)
+                }
             }
             OutlinedButton(
                 onClick = { if (confirm) MaintenanceStore.delete(context, e) else confirm = true },
                 contentPadding = ChoicePadding,
             ) { Text(if (confirm) "Tap to delete" else "Delete", color = if (confirm) Critical else TextMain) }
+        }
+    }
+}
+
+/** Every charge Noobie watched on this wheel, newest first, with anything unusual flagged. */
+@Composable
+private fun ChargeHistoryPanel(charges: List<ChargeSession>) {
+    var showAll by remember { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth()) {
+        Label("CHARGING HISTORY · ${charges.size} CHARGES")
+        if (charges.isEmpty()) {
+            Text(
+                "Charges show up here when the wheel is switched on and connected to Noobie while it charges.",
+                color = TextMuted, fontSize = 13.sp,
+            )
+        }
+        val newest = charges.sortedByDescending { it.startMs }
+        (if (showAll) newest else newest.take(5)).forEach { c ->
+            Spacer(Modifier.height(6.dp))
+            val rate = c.rateTo80?.let { " · +${it.toInt()} %/h" } ?: ""
+            Text(
+                "${DATE.format(Date(c.startMs))}: ${c.startPct} → ${c.endPct} % in ${ChargeEstimator.duration(c.minutes)}$rate",
+                color = TextMain, fontSize = 14.sp,
+            )
+            val extra = String.format(Locale.US, "Peak %.1f V", c.peakV) + if (c.topped) " · reached full" else ""
+            Text(extra, color = TextMuted, fontSize = 12.sp)
+            ChargeHistory.flags(c, charges).forEach { Text(it, color = Warning, fontSize = 13.sp) }
+        }
+        if (newest.size > 5) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { showAll = !showAll }, contentPadding = ChoicePadding) {
+                Text(if (showAll) "Show fewer" else "Show all ${newest.size}", color = TextMain)
+            }
         }
     }
 }
@@ -344,7 +422,9 @@ private fun psi(v: Double) = if (v == Math.floor(v)) "${v.toLong()} PSI" else "$
 
 /** "32 PSI", "Top 150 PSI / bottom 100 PSI", or the note. */
 private fun values(e: MaintEntry): String = when (e.kind) {
-    MaintKind.TIRE -> e.tirePsi?.let(::psi) ?: "—"
+    MaintKind.TIRE -> listOfNotNull(e.foundPsi?.let { "found " + psi(it) }, e.tirePsi?.let { "set " + psi(it) })
+        .joinToString(" → ").replaceFirstChar { it.uppercase() }.ifEmpty { "—" }
+    MaintKind.BODY -> e.note.ifEmpty { "All good" }
     MaintKind.SUSPENSION -> listOfNotNull(e.topPsi?.let { "top " + psi(it) }, e.bottomPsi?.let { "bottom " + psi(it) })
         .joinToString(" / ").replaceFirstChar { it.uppercase() }.ifEmpty { "—" }
     MaintKind.OTHER -> e.note.ifEmpty { "—" }

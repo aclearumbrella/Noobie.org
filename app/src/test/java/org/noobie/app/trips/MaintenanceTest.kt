@@ -26,6 +26,7 @@ class MaintenanceTest {
             MaintEntry(now - 15 * day, s18, MaintKind.TIRE, tirePsi = 30.0, odoKm = 1000.0),
             MaintEntry(now - 3 * day, s18, MaintKind.SUSPENSION, topPsi = 150.0, bottomPsi = 100.0, odoKm = 1100.0),
             MaintEntry(now - 2 * day, s18, MaintKind.OTHER, odoKm = 300.0),
+            MaintEntry(now - 1 * day, s18, MaintKind.BODY),
         )
         val due = Maintenance.due(entries, s18, Maintenance.DEFAULTS, now, odoKm = 1200.0)
         // Tire: 15 days > 14. Suspension: 3 days < 30. General: 900 km > 805 km (500 mi).
@@ -36,7 +37,7 @@ class MaintenanceTest {
 
     @Test fun neverLoggedIsListedButNotSpoken() {
         val due = Maintenance.due(emptyList(), v9, Maintenance.DEFAULTS, now, odoKm = null)
-        assertEquals(3, due.size)
+        assertEquals(4, due.size)
         assertTrue(due.all { it.never })
         assertNull(Maintenance.spoken(due))
     }
@@ -50,5 +51,29 @@ class MaintenanceTest {
         // Mileage can't be judged without the odometer; days still work.
         assertEquals("Maintenance due: suspension air.",
             Maintenance.spoken(Maintenance.due(entries, v9, Maintenance.DEFAULTS, now, null)))
+    }
+
+    @Test fun bodyCheckIsWeekly() {
+        val entries = listOf(MaintEntry(now - 8 * day, s18, MaintKind.BODY))
+        assertEquals("Maintenance due: a body check.", Maintenance.spoken(Maintenance.due(entries, s18, Maintenance.DEFAULTS, now, null)))
+    }
+
+    // Dec 12, 2026: slime came out of the S18's valve; a falling pressure between checks is a slow leak.
+    @Test fun slowLeakFlagged() {
+        val e = listOf(
+            MaintEntry(now - 6 * day, s18, MaintKind.TIRE, tirePsi = 32.0),
+            MaintEntry(now, s18, MaintKind.TIRE, foundPsi = 27.5, tirePsi = 32.0),
+        )
+        assertEquals("Tire lost 5 PSI in 6 days. Check for a slow leak.", Maintenance.leak(e, s18)!!.text)
+        val fine = listOf(e[0], e[1].copy(foundPsi = 30.5))
+        assertNull(Maintenance.leak(fine, s18))
+        assertNull(Maintenance.leak(listOf(e[0], e[1].copy(foundPsi = null)), s18))
+    }
+
+    @Test fun oldEightColumnRowsStillRead() {
+        val old = "1796850000000,\"V9-E00055CC\",TIRE,30,,,412.300,\"\""
+        val e = MaintFile.parse(listOf(old)).single()
+        assertEquals(30.0, e.tirePsi!!, 0.0)
+        assertNull(e.foundPsi)
     }
 }

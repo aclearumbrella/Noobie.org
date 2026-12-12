@@ -28,8 +28,18 @@ class ChargeEstimator {
         val minutesTo80: Int? = null,
         val minutesTo90: Int? = null,
         val minutesToFull: Int? = null,
+        /** The voltage has levelled off at 100 %: the charger is finishing (see [TOPPED_MS]). */
+        val topped: Boolean = false,
+        /** Highest voltage seen this charge. */
+        val peakVoltage: Double = 0.0,
     ) {
-        val full: Boolean get() = percent >= 100
+        val full: Boolean get() = topped
+        /**
+         * Noobie shows 100 % but the charger is still working. On KingSong, Noobie's % reaches 100 at
+         * 4.125 V per cell (82.5 V on an 84 V wheel) while the charger keeps going to about 84 V and
+         * balances the cells (Dec 12, 2026: app at 100 %, charger light still red).
+         */
+        val toppingUp: Boolean get() = percent >= 100 && !topped
     }
 
     private data class Sample(val ms: Long, val voltage: Double, val percent: Int)
@@ -44,6 +54,8 @@ class ChargeEstimator {
     private var peakVoltage = 0.0
     private var jumpAtMs: Long? = null
     private var jumpVoltage = 0.0
+    private var at100SinceMs: Long? = null
+    private var topped = false
 
     fun reset() {
         window.clear()
@@ -52,6 +64,8 @@ class ChargeEstimator {
         negCurrentSinceMs = null
         peakVoltage = 0.0
         jumpAtMs = null
+        at100SinceMs = null
+        topped = false
     }
 
     fun update(nowMs: Long, speedKmh: Double, voltage: Double, currentA: Double?, percent: Int): Estimate {
@@ -109,6 +123,8 @@ class ChargeEstimator {
             // Charger unplugged: voltage sags back from its peak (and no charging current).
             if (peakVoltage - voltage >= UNPLUG_DROP_V && !byCurrent) {
                 charging = false
+                at100SinceMs = null
+                topped = false
                 rateWindow.clear()
                 window.clear()
                 window.addLast(Sample(nowMs, voltage, percent))
@@ -117,6 +133,18 @@ class ChargeEstimator {
         }
         if (!charging) return Estimate(false, percent)
 
+        // Topped: at 100 % for 15+ minutes and the voltage has stopped climbing (under 0.05 V in
+        // the last 15 minutes): the charger has reached its final voltage and is finishing.
+        if (percent >= 100) {
+            if (at100SinceMs == null) at100SinceMs = nowMs
+            val ago = rateWindow.lastOrNull { nowMs - it.ms >= TOPPED_MS }
+            if (!topped && nowMs - at100SinceMs!! >= TOPPED_MS && ago != null &&
+                voltage - ago.voltage < TOPPED_RISE_V
+            ) topped = true
+        } else if (!topped) {
+            at100SinceMs = null
+        }
+
         val (rate, exact) = progress(voltage, percent)
         fun minutesTo(target: Int): Int? {
             if (percent >= target) return 0
@@ -124,7 +152,7 @@ class ChargeEstimator {
             if (r < MIN_RATE) return null
             return ((target - exact).coerceAtLeast(0.0) / r * 60).roundToInt()
         }
-        return Estimate(true, percent, rate, minutesTo(80), minutesTo(90), minutesTo(100))
+        return Estimate(true, percent, rate, minutesTo(80), minutesTo(90), minutesTo(100), topped, peakVoltage)
     }
 
     /**
@@ -190,6 +218,9 @@ class ChargeEstimator {
         const val WINDOW_MS = 10 * 60_000L
         const val RATE_MIN_MS = 5 * 60_000L
         const val RATE_WINDOW_MS = 30 * 60_000L
+        /** At 100 % this long with the voltage flat = topped. */
+        const val TOPPED_MS = 15 * 60_000L
+        const val TOPPED_RISE_V = 0.05
         /** Volts the charge must have climbed before points-per-volt can be measured. */
         const val MIN_V_RANGE_FOR_SCALE = 0.3
         /** Below this many points per hour, an ETA would be meaningless. */

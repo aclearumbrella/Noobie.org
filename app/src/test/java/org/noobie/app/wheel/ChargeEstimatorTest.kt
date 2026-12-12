@@ -114,4 +114,30 @@ class ChargeEstimatorTest {
         finishes.forEach { assertEquals(179.0, it, 3.0) }
         for (k in 1 until finishes.size) assertTrue(kotlin.math.abs(finishes[k] - finishes[k - 1]) <= 1.5)
     }
+
+    // Dec 12, 2026: Noobie said 100 % while the charger light was still red. On KingSong, 100 % is
+    // 82.5 V but the charger goes on to 84 V: show "topping up" until the voltage levels off.
+    @Test fun toppingUpUntilTheVoltageLevelsOff() {
+        val c = ChargeEstimator()
+        var t = 0L
+        var v = 79.6
+        var e = c.update(t, 0.0, v, 0.25, pct(v))
+        repeat(30) { t += 1000; e = c.update(t, 0.0, v, 0.25, pct(v)) } // parked
+        v += 0.4                                                           // charger in
+        // Charge at 3 V an hour up to 84.0 V, then hold there (the charger finishing).
+        repeat(150 * 60) {
+            t += 1000
+            v = minOf(84.0, v + 3.0 / 3600)
+            e = c.update(t, 0.0, v, 0.25, pct(v))
+            if (v >= 82.6 && v < 83.9) {
+                assertTrue(e.charging)
+                assertTrue(e.toppingUp)
+                assertFalse(e.full)
+            }
+        }
+        // Reached 84.0 V at 80 minutes; flat for 15 minutes after that = full.
+        assertTrue(e.full)
+        assertFalse(e.toppingUp)
+        assertEquals(84.0, e.peakVoltage, 0.001)
+    }
 }
